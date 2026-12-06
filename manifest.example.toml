@@ -1,0 +1,12 @@
+[[entry]]
+name = "hyprland"
+source = "files/hyprland.conf"
+target = "~/.config/hypr/hyprland.conf"
+backup = true
+description = "hyprland 配置"
+
+[[entry]]
+name = "zshrc"
+source = "files/zshrc"
+target = "~/.zshrc"
+backup = true
