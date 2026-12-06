@@ -7,7 +7,10 @@ pub fn run(args: Vec<String>) -> Result<(), DotError> {
     std::fs::create_dir_all(&root)?;
     let status = Command::new("git").args(args).current_dir(root).status()?;
     if !status.success() {
-        return Err(DotError::Message(format!("git exited with {status}")));
+        return Err(DotError::Message(format!(
+            "{}: {status}",
+            crate::i18n::tr("git command failed", "Git 命令失败")
+        )));
     }
     Ok(())
 }
@@ -17,7 +20,8 @@ pub fn initialize(root: &std::path::Path, remote: Option<&str>) -> Result<(), Do
         && !valid_remote(remote)
     {
         return Err(DotError::Message(format!(
-            "invalid Git remote URL: {remote}"
+            "{}: {remote}",
+            crate::i18n::tr("invalid Git remote URL", "Git 远程地址格式无效")
         )));
     }
     let status = Command::new("git")
@@ -25,7 +29,10 @@ pub fn initialize(root: &std::path::Path, remote: Option<&str>) -> Result<(), Do
         .current_dir(root)
         .status()?;
     if !status.success() {
-        return Err(DotError::Message(format!("git init exited with {status}")));
+        return Err(DotError::Message(format!(
+            "{}: {status}",
+            crate::i18n::tr("git init failed", "Git 初始化失败")
+        )));
     }
     if let Some(remote) = remote.filter(|url| !url.trim().is_empty()) {
         let status = Command::new("git")
@@ -34,7 +41,8 @@ pub fn initialize(root: &std::path::Path, remote: Option<&str>) -> Result<(), Do
             .status()?;
         if !status.success() {
             return Err(DotError::Message(format!(
-                "git remote add exited with {status}"
+                "{}: {status}",
+                crate::i18n::tr("git remote add failed", "添加 Git 远程地址失败")
             )));
         }
     }
@@ -44,7 +52,8 @@ pub fn initialize(root: &std::path::Path, remote: Option<&str>) -> Result<(), Do
 pub fn add_remote(root: &std::path::Path, remote: &str) -> Result<(), DotError> {
     if !valid_remote(remote) {
         return Err(DotError::Message(format!(
-            "invalid Git remote URL: {remote}"
+            "{}: {remote}",
+            crate::i18n::tr("invalid Git remote URL", "Git 远程地址格式无效")
         )));
     }
     let output = Command::new("git")
@@ -53,7 +62,8 @@ pub fn add_remote(root: &std::path::Path, remote: &str) -> Result<(), DotError> 
         .output()?;
     if !output.status.success() {
         return Err(DotError::Message(format!(
-            "git remote add failed: {}",
+            "{}: {}",
+            crate::i18n::tr("git remote add failed", "添加 Git 远程地址失败"),
             String::from_utf8_lossy(&output.stderr).trim()
         )));
     }

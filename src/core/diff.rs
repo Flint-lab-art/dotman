@@ -6,7 +6,11 @@ pub fn show(entry: &Entry) -> Result<(), DotError> {
     let target = match std::fs::read_to_string(&target_path) {
         Ok(text) => text,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            println!("target does not exist: {}", target_path.display());
+            println!(
+                "{}: {}",
+                crate::i18n::tr("target does not exist", "目标文件不存在"),
+                target_path.display()
+            );
             return Ok(());
         }
         Err(error) => return Err(error.into()),

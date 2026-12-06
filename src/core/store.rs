@@ -39,14 +39,6 @@ pub fn save(manifest: &Manifest) -> Result<(), DotError> {
     Ok(())
 }
 
-pub fn find(name: &str) -> Result<Entry, DotError> {
-    load()?
-        .entry
-        .into_iter()
-        .find(|entry| entry.name == name)
-        .ok_or_else(|| DotError::EntryNotFound(name.into()))
-}
-
 pub fn validate_name(name: &str) -> Result<(), DotError> {
     if name.is_empty()
         || !name

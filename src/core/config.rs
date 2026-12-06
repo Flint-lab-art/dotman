@@ -23,7 +23,15 @@ fn config_root() -> Result<PathBuf, DotError> {
     if let Some(path) = std::env::var_os("DOTMAN_CONFIG_DIR") {
         return Ok(PathBuf::from(path));
     }
-    dirs::config_dir().ok_or_else(|| DotError::Message("cannot determine config directory".into()))
+    dirs::config_dir().ok_or_else(|| {
+        DotError::Message(
+            crate::i18n::tr(
+                "cannot determine config directory",
+                "无法确定系统配置目录。",
+            )
+            .into(),
+        )
+    })
 }
 
 pub fn set_root(root: &std::path::Path) -> Result<(), DotError> {
@@ -82,12 +90,20 @@ pub fn initialize_at(root: &std::path::Path) -> Result<(), DotError> {
 
 pub fn expand(path: &str) -> Result<PathBuf, DotError> {
     if path == "~" {
-        return dirs::home_dir()
-            .ok_or_else(|| DotError::Message("cannot determine home directory".into()));
+        return dirs::home_dir().ok_or_else(|| {
+            DotError::Message(
+                crate::i18n::tr("cannot determine home directory", "无法确定用户主目录。").into(),
+            )
+        });
     }
     if let Some(rest) = path.strip_prefix("~/") {
         return Ok(dirs::home_dir()
-            .ok_or_else(|| DotError::Message("cannot determine home directory".into()))?
+            .ok_or_else(|| {
+                DotError::Message(
+                    crate::i18n::tr("cannot determine home directory", "无法确定用户主目录。")
+                        .into(),
+                )
+            })?
             .join(rest));
     }
     Ok(PathBuf::from(path))

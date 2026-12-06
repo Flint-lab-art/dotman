@@ -19,11 +19,16 @@ pub fn add(path: &Path, name: &str, target: Option<String>) -> Result<Entry, Dot
     store::validate_name(name)?;
     let mut manifest = store::load()?;
     if manifest.entry.iter().any(|item| item.name == name) {
-        return Err(DotError::Message(format!("entry already exists: {name}")));
+        return Err(DotError::Message(format!(
+            "{}: {name}",
+            crate::i18n::tr("entry already exists", "条目已存在")
+        )));
     }
     let input = path.canonicalize()?;
     if !input.is_file() {
-        return Err(DotError::Message("add currently accepts files only".into()));
+        return Err(DotError::Message(
+            crate::i18n::tr("add currently accepts files only", "目前只能添加文件。").into(),
+        ));
     }
     let file_name = input
         .file_name()
@@ -48,29 +53,32 @@ pub fn add(path: &Path, name: &str, target: Option<String>) -> Result<Entry, Dot
     Ok(entry)
 }
 
-pub fn apply(entry: &Entry) -> Result<(), DotError> {
+pub fn apply(entry: &Entry) -> Result<Option<PathBuf>, DotError> {
     let source = source_path(&entry.source)?;
     let target = config::expand(&entry.target)?;
     if !source.is_file() {
         return Err(DotError::Message(format!(
-            "source file does not exist: {}",
+            "{}: {}",
+            crate::i18n::tr("source file does not exist", "来源文件不存在"),
             source.display()
         )));
     }
-    if target.exists() && entry.backup && config::backup_enabled()? {
+    let backup = if target.exists() && entry.backup && config::backup_enabled()? {
         let stamp = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default()
             .as_nanos();
         let backup_dir = config::backups()?;
         std::fs::create_dir_all(&backup_dir)?;
-        create_backup(&target, &backup_dir, &entry.name, stamp)?;
-    }
+        Some(create_backup(&target, &backup_dir, &entry.name, stamp)?)
+    } else {
+        None
+    };
     if let Some(parent) = target.parent() {
         std::fs::create_dir_all(parent)?;
     }
     atomic_replace(&source, &target)?;
-    Ok(())
+    Ok(backup)
 }
 
 fn atomic_replace(source: &Path, target: &Path) -> Result<(), DotError> {
@@ -138,7 +146,12 @@ fn replace_file(temp: &Path, target: &Path) -> io::Result<()> {
     std::fs::rename(temp, target)
 }
 
-fn create_backup(source: &Path, directory: &Path, name: &str, stamp: u128) -> Result<(), DotError> {
+fn create_backup(
+    source: &Path,
+    directory: &Path,
+    name: &str,
+    stamp: u128,
+) -> Result<PathBuf, DotError> {
     loop {
         let sequence = BACKUP_SEQUENCE.fetch_add(1, Ordering::Relaxed);
         let candidate = directory.join(format!("{name}-{stamp}-{sequence}"));
@@ -152,7 +165,7 @@ fn create_backup(source: &Path, directory: &Path, name: &str, stamp: u128) -> Re
                     let _ = std::fs::remove_file(candidate);
                     return Err(error.into());
                 }
-                return Ok(());
+                return Ok(candidate);
             }
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
             Err(error) => return Err(error.into()),

@@ -5,6 +5,7 @@ edition = "2024"
 
 [dependencies]
 clap = { version = "4.6.10", features = ["derive"] }
+clap_complete = "4.6.11"
 crossterm = "0.29.0"
 dirs = "7.0.0"
 ratatui = "0.30.2"

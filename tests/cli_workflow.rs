@@ -25,6 +25,7 @@ impl TestHome {
         Command::new(env!("CARGO_BIN_EXE_dotman"))
             .args(args)
             .env("DOTMAN_HOME", self.path())
+            .env("LC_ALL", "C")
             .output()
             .unwrap()
     }
@@ -80,7 +81,7 @@ fn cli_can_add_compare_apply_and_remove_a_config_file() {
 
     assert!(home.run(&["remove", "app"]).status.success());
     assert_eq!(std::fs::read_to_string(&target).unwrap(), "version = 0\n");
-    assert!(stdout(home.run(&["list"])).is_empty());
+    assert!(stdout(home.run(&["list"])).contains("No managed entries"));
     assert!(!home.path().join("files/app-input.conf").exists());
 }
 
@@ -96,6 +97,7 @@ fn custom_init_path_is_used_by_later_commands_without_environment_override() {
         .arg(&data)
         .arg("--no-git")
         .env("DOTMAN_CONFIG_DIR", &config)
+        .env("LC_ALL", "C")
         .output()
         .unwrap();
     assert!(
@@ -112,4 +114,80 @@ fn custom_init_path_is_used_by_later_commands_without_environment_override() {
     assert!(list.status.success());
     assert!(config.join("dotman-location.toml").is_file());
     assert!(data.join("manifest.toml").is_file());
+}
+
+#[test]
+fn plain_output_and_batch_apply_have_script_safe_behavior() {
+    let home = TestHome::new();
+    assert!(home.run(&["init", "--no-git"]).status.success());
+    for name in ["one", "two"] {
+        let source = home.path().join(format!("{name}.conf"));
+        let target = home.path().join("targets").join(format!("{name}.conf"));
+        std::fs::write(&source, format!("{name}\n")).unwrap();
+        let output = Command::new(env!("CARGO_BIN_EXE_dotman"))
+            .arg("add")
+            .arg(&source)
+            .args(["--name", name, "--target"])
+            .arg(&target)
+            .env("DOTMAN_HOME", home.path())
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+    }
+
+    let blocked = home.run(&["apply", "--all"]);
+    assert!(!blocked.status.success());
+    assert!(String::from_utf8_lossy(&blocked.stderr).contains("requires --yes"));
+
+    let applied = home.run(&["apply", "--all", "--yes"]);
+    assert!(applied.status.success());
+    assert!(home.path().join("targets/one.conf").is_file());
+    assert!(home.path().join("targets/two.conf").is_file());
+
+    let list = stdout(home.run(&["list", "--plain"]));
+    assert!(list.lines().all(|line| line.contains('\t')));
+    assert!(stdout(home.run(&["status", "--plain"])).contains("\tsynced\t"));
+
+    let missing = home.run(&["diff", "missing"]);
+    assert!(String::from_utf8_lossy(&missing.stderr).contains("available entries: one, two"));
+}
+
+#[test]
+fn help_text_follows_locale_and_documents_both_languages() {
+    let binary = env!("CARGO_BIN_EXE_dotman");
+    let chinese = Command::new(binary)
+        .arg("add")
+        .arg("--help")
+        .env("LC_ALL", "zh_CN.UTF-8")
+        .output()
+        .unwrap();
+    let chinese = String::from_utf8(chinese.stdout).unwrap();
+    assert!(chinese.contains("用法："));
+    assert!(chinese.contains("要添加的文件"));
+    assert!(chinese.contains("显示帮助信息"));
+
+    let english = Command::new(binary)
+        .arg("add")
+        .arg("--help")
+        .env("LC_ALL", "C")
+        .output()
+        .unwrap();
+    let english = String::from_utf8(english.stdout).unwrap();
+    assert!(english.contains("Usage:"));
+    assert!(english.contains("File to add"));
+    assert!(english.contains("Print help"));
+}
+
+#[test]
+fn zsh_completion_generation_includes_commands_and_options() {
+    let output = Command::new(env!("CARGO_BIN_EXE_dotman"))
+        .args(["completions", "zsh"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let completion = String::from_utf8(output.stdout).unwrap();
+    assert!(completion.starts_with("#compdef dotman"));
+    assert!(completion.contains("(apply)"));
+    assert!(completion.contains("--all"));
+    assert!(completion.contains("_files"));
 }

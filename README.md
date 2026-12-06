@@ -2,6 +2,8 @@
 
 `dotman` is a small Rust CLI for storing, comparing, editing, and applying configuration files from a central directory.
 
+Help, CLI prompts, and TUI labels use Simplified Chinese when the system locale starts with `zh`; otherwise they use English. Locale precedence is `LC_ALL`, `LC_MESSAGES`, then `LANG`. See [简体中文文档](README.zh-CN.md).
+
 ## Install
 
 Download the archive for your operating system from [GitHub Releases](https://github.com/Flint-lab-art/dotman/releases), extract it, and put the `dotman` executable on your `PATH`.
@@ -13,6 +15,15 @@ make install
 ```
 
 The binary is installed to `~/.local/bin/dotman`. Override the install prefix with `make install PREFIX=/some/path` or set `BINDIR` directly.
+
+Generate zsh completion with `dotman completions zsh`, or install it with `make completions-zsh`. The default completion directory is `~/.zfunc`; add this to `~/.zshrc`:
+
+```sh
+fpath=(~/.zfunc $fpath)
+autoload -Uz compinit && compinit
+```
+
+Restart zsh or run `exec zsh` to load it. To use another directory, set `ZSH_COMPLETION_DIR` when running the Make target.
 
 ## Quick start
 
@@ -31,14 +42,14 @@ dotman apply zshrc
 
 - `dotman init` interactively configures the data directory, Git tracking and optional remote, and apply backups. Use `--path <dir>` to select a data directory, `--no-git` to skip Git, or `--git` to enable it without prompting. Non-interactive runs initialize defaults.
 - `dotman add <path> [--name <name>] [--target <path>]` adds a file.
-- `dotman list` lists managed entries.
-- `dotman status` reports `source-missing`, `target-missing`, `synced`, or `different` for each entry.
+- `dotman list [--plain]` lists entries as a table or tab-separated rows for scripts.
+- `dotman status [--plain]` reports `source-missing`, `target-missing`, `synced`, or `different` in a table or tab-separated rows.
 - `dotman remove <name>` removes an entry and its stored copy. It does not modify the target file.
 - `dotman diff <name>` compares the stored file with its target.
 - `dotman edit <name>` opens the stored file in `$VISUAL`, `$EDITOR`, or `vi`.
-- `dotman apply <name>` copies the stored file to its target, backing up an existing target.
+- `dotman apply <name>...` copies selected files to their targets and backs up existing targets. `--all` applies every entry; batch applies show a preview and ask for confirmation in a terminal. Use `--yes` for automation.
 - `dotman git <git arguments...>` runs Git in the dotman data directory.
-- `dotman tui` opens a split-pane entry list with details and diff. Use arrows or `j`/`k` to navigate, `a` to apply, `e` to edit, `d` to remove after confirmation, and `q` to quit.
+- `dotman tui` opens a split-pane list with details and diff. Use `/` to search, `f` to filter, arrows or `j`/`k` to select, PageUp/PageDown or `J`/`K` to scroll details, `a` to apply, `e` to edit, `d` to remove after confirmation, and `q` to quit.
 
 ## Data location and settings
 

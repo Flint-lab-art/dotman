@@ -53,6 +53,7 @@ jobs:
           cargo build --release --locked --target ${{ matrix.target }}
           Copy-Item "target/${{ matrix.target }}/release/dotman.exe" "$name/"
           Copy-Item README.md "$name/"
+          Copy-Item README.zh-CN.md "$name/"
           Copy-Item manifest.example.toml "$name/"
           Compress-Archive -Path $name -DestinationPath "dist/$name.zip"
       - uses: actions/upload-artifact@v4
