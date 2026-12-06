@@ -1,3 +1,4 @@
+use std::io::{self, IsTerminal, Write};
 use std::path::PathBuf;
 
 use clap::{Parser, Subcommand};
@@ -19,7 +20,14 @@ pub struct Cli {
 #[derive(Subcommand)]
 pub enum Command {
     /// Create the dotman directory structure and empty manifest.
-    Init,
+    Init {
+        #[arg(long)]
+        path: Option<PathBuf>,
+        #[arg(long, conflicts_with = "git")]
+        no_git: bool,
+        #[arg(long)]
+        git: bool,
+    },
     Add {
         path: PathBuf,
         #[arg(long)]
@@ -28,6 +36,10 @@ pub enum Command {
         target: Option<String>,
     },
     List,
+    Remove {
+        name: String,
+    },
+    Status,
     Diff {
         name: String,
     },
@@ -44,10 +56,86 @@ pub enum Command {
     Tui,
 }
 
-pub fn init() -> Result<(), DotError> {
-    config::initialize()?;
-    println!("Initialized dotman at {}", config::root()?.display());
+pub fn init(path: Option<PathBuf>, no_git: bool, force_git: bool) -> Result<(), DotError> {
+    let default_root = config::root()?;
+    let interactive = io::stdin().is_terminal() && io::stdout().is_terminal();
+    let root = match path {
+        Some(path) => path,
+        None if interactive => {
+            let value = prompt("Data directory", &default_root.display().to_string())?;
+            PathBuf::from(value)
+        }
+        None => default_root,
+    };
+    let (use_git, remote, backup) = if interactive {
+        let use_git = if no_git {
+            false
+        } else if force_git {
+            true
+        } else {
+            prompt_yes_no("Initialize Git repository", true)?
+        };
+        let remote = if use_git {
+            let value = prompt("Git remote URL (optional)", "")?;
+            (!value.trim().is_empty()).then_some(value)
+        } else {
+            None
+        };
+        let backup = prompt_yes_no("Back up existing targets before apply", true)?;
+        (use_git, remote, backup)
+    } else {
+        (!no_git, None, true)
+    };
+
+    config::initialize_at(&root)?;
+    if use_git && !root.join(".git").exists() {
+        git::initialize(&root, remote.as_deref())?;
+    } else if use_git && let Some(remote) = remote.as_deref() {
+        let status = std::process::Command::new("git")
+            .args(["remote", "get-url", "origin"])
+            .current_dir(&root)
+            .status()?;
+        if !status.success() {
+            std::process::Command::new("git")
+                .args(["remote", "add", "origin", remote])
+                .current_dir(&root)
+                .status()?;
+        }
+    }
+    let settings = format!("backup = {backup}\n");
+    std::fs::write(root.join("config.toml"), settings)?;
+    println!("Initialized dotman at {}", root.display());
     Ok(())
+}
+
+fn prompt(label: &str, default: &str) -> Result<String, DotError> {
+    if default.is_empty() {
+        print!("{label}: ");
+    } else {
+        print!("{label} [{default}]: ");
+    }
+    io::stdout().flush()?;
+    let mut value = String::new();
+    io::stdin().read_line(&mut value)?;
+    let value = value.trim();
+    Ok(if value.is_empty() {
+        default.to_string()
+    } else {
+        value.to_string()
+    })
+}
+
+fn prompt_yes_no(label: &str, default: bool) -> Result<bool, DotError> {
+    let suffix = if default { "Y/n" } else { "y/N" };
+    let value = prompt(&format!("{label} ({suffix})"), "")?;
+    match value.to_ascii_lowercase().as_str() {
+        "" => Ok(default),
+        "y" | "yes" => Ok(true),
+        "n" | "no" => Ok(false),
+        _ => Err(DotError::Message(format!(
+            "expected yes or no, got {value}"
+        ))),
+    }
 }
 
 pub fn add(path: PathBuf, name: Option<String>, target: Option<String>) -> Result<(), DotError> {
@@ -73,6 +161,20 @@ pub fn list() -> Result<(), DotError> {
     Ok(())
 }
 
+pub fn remove(name: &str) -> Result<(), DotError> {
+    let entry = file::remove(name)?;
+    println!("Removed {}", entry.name);
+    Ok(())
+}
+
+pub fn status() -> Result<(), DotError> {
+    for entry in store::load()?.entry {
+        let status = file::status(&entry)?;
+        println!("{}\t{:?}\t{}", entry.name, status, entry.target);
+    }
+    Ok(())
+}
+
 pub fn diff(name: &str) -> Result<(), DotError> {
     diff::show(&store::find(name)?)
 }
@@ -88,6 +190,10 @@ pub fn edit(name: &str) -> Result<(), DotError> {
 }
 pub fn git(args: Vec<String>) -> Result<(), DotError> {
     git::run(args)
+}
+
+pub fn tui() -> Result<(), DotError> {
+    crate::core::tui::run()
 }
 
 #[allow(dead_code)]

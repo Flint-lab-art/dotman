@@ -27,15 +27,16 @@ dotman apply zshrc
 
 ## Commands
 
-- `dotman init` creates the data directory and an empty manifest.
+- `dotman init` interactively configures the data directory, Git tracking and optional remote, and apply backups. Use `--path <dir>` to select a data directory, `--no-git` to skip Git, or `--git` to enable it without prompting. Non-interactive runs initialize defaults.
 - `dotman add <path> [--name <name>] [--target <path>]` adds a file.
 - `dotman list` lists managed entries.
+- `dotman status` reports whether each managed file is missing, synchronized, or different from its target.
+- `dotman remove <name>` removes an entry and its stored copy. It does not modify the target file.
 - `dotman diff <name>` compares the stored file with its target.
 - `dotman edit <name>` opens the stored file in `$VISUAL`, `$EDITOR`, or `vi`.
 - `dotman apply <name>` copies the stored file to its target, backing up an existing target.
 - `dotman git <git arguments...>` runs Git in the dotman data directory.
-
-The `tui` command is not implemented yet.
+- `dotman tui` opens an interactive entry list. Use arrows or `j`/`k` to navigate, Enter to view a diff, `a` to apply, `e` to edit, `d` to remove after confirmation, and `q` to quit.
 
 ## Data location
 

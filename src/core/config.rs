@@ -15,20 +15,36 @@ pub fn manifest() -> Result<PathBuf, DotError> {
     Ok(root()?.join("manifest.toml"))
 }
 
-pub fn files() -> Result<PathBuf, DotError> {
-    Ok(root()?.join("files"))
-}
-
 pub fn backups() -> Result<PathBuf, DotError> {
     Ok(root()?.join("backups"))
 }
 
-pub fn initialize() -> Result<(), DotError> {
-    std::fs::create_dir_all(files()?)?;
-    std::fs::create_dir_all(backups()?)?;
-    let manifest = manifest()?;
+pub fn backup_enabled() -> Result<bool, DotError> {
+    let path = root()?.join("config.toml");
+    if !path.exists() {
+        return Ok(true);
+    }
+    #[derive(serde::Deserialize)]
+    struct Settings {
+        #[serde(default = "default_backup")]
+        backup: bool,
+    }
+    fn default_backup() -> bool {
+        true
+    }
+    let settings: Settings = toml::from_str(&std::fs::read_to_string(path)?)?;
+    Ok(settings.backup)
+}
+
+pub fn initialize_at(root: &std::path::Path) -> Result<(), DotError> {
+    std::fs::create_dir_all(root.join("files"))?;
+    std::fs::create_dir_all(root.join("backups"))?;
+    let manifest = root.join("manifest.toml");
     if !manifest.exists() {
-        crate::core::store::save(&crate::core::store::Manifest { entry: Vec::new() })?;
+        std::fs::write(
+            &manifest,
+            toml::to_string_pretty(&crate::core::store::Manifest { entry: Vec::new() })?,
+        )?;
     }
     Ok(())
 }
