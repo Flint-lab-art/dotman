@@ -60,14 +60,20 @@ fn cli_can_add_compare_apply_and_remove_a_config_file() {
         .status
         .success()
     );
-    assert!(stdout(home.run(&["status"])).contains("TargetMissing"));
+    assert!(stdout(home.run(&["status"])).contains("target-missing"));
     assert!(home.run(&["apply", "app"]).status.success());
     assert_eq!(std::fs::read_to_string(&target).unwrap(), "version = 1\n");
-    assert!(stdout(home.run(&["status"])).contains("Synced"));
+    assert!(home.run(&["apply", "app"]).status.success());
+    assert!(home.run(&["apply", "app"]).status.success());
+    let backups = std::fs::read_dir(home.path().join("backups"))
+        .unwrap()
+        .count();
+    assert_eq!(backups, 2);
+    assert!(stdout(home.run(&["status"])).contains("synced"));
 
     std::fs::write(&input, "version = 2\n").unwrap();
     std::fs::write(&target, "version = 0\n").unwrap();
-    assert!(stdout(home.run(&["status"])).contains("Different"));
+    assert!(stdout(home.run(&["status"])).contains("different"));
     let diff = stdout(home.run(&["diff", "app"]));
     assert!(diff.contains("-version = 0"));
     assert!(diff.contains("+version = 1"));
@@ -76,4 +82,34 @@ fn cli_can_add_compare_apply_and_remove_a_config_file() {
     assert_eq!(std::fs::read_to_string(&target).unwrap(), "version = 0\n");
     assert!(stdout(home.run(&["list"])).is_empty());
     assert!(!home.path().join("files/app-input.conf").exists());
+}
+
+#[test]
+fn custom_init_path_is_used_by_later_commands_without_environment_override() {
+    let home = TestHome::new();
+    let data = home.path().join("selected-data");
+    let config = home.path().join("config");
+    let binary = env!("CARGO_BIN_EXE_dotman");
+
+    let init = Command::new(binary)
+        .args(["init", "--path"])
+        .arg(&data)
+        .arg("--no-git")
+        .env("DOTMAN_CONFIG_DIR", &config)
+        .output()
+        .unwrap();
+    assert!(
+        init.status.success(),
+        "{}",
+        String::from_utf8_lossy(&init.stderr)
+    );
+
+    let list = Command::new(binary)
+        .arg("list")
+        .env("DOTMAN_CONFIG_DIR", &config)
+        .output()
+        .unwrap();
+    assert!(list.status.success());
+    assert!(config.join("dotman-location.toml").is_file());
+    assert!(data.join("manifest.toml").is_file());
 }

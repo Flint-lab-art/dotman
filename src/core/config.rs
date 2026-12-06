@@ -6,9 +6,40 @@ pub fn root() -> Result<PathBuf, DotError> {
     if let Some(path) = std::env::var_os("DOTMAN_HOME") {
         return Ok(PathBuf::from(path));
     }
-    Ok(dirs::config_dir()
-        .ok_or_else(|| DotError::Message("cannot determine config directory".into()))?
-        .join("dotman"))
+    let config_root = config_root()?;
+    let location = config_root.join("dotman-location.toml");
+    if location.exists() {
+        #[derive(serde::Deserialize)]
+        struct Location {
+            path: PathBuf,
+        }
+        let value: Location = toml::from_str(&std::fs::read_to_string(location)?)?;
+        return Ok(value.path);
+    }
+    Ok(config_root.join("dotman"))
+}
+
+fn config_root() -> Result<PathBuf, DotError> {
+    if let Some(path) = std::env::var_os("DOTMAN_CONFIG_DIR") {
+        return Ok(PathBuf::from(path));
+    }
+    dirs::config_dir().ok_or_else(|| DotError::Message("cannot determine config directory".into()))
+}
+
+pub fn set_root(root: &std::path::Path) -> Result<(), DotError> {
+    if std::env::var_os("DOTMAN_HOME").is_some() {
+        return Ok(());
+    }
+    let location = config_root()?.join("dotman-location.toml");
+    std::fs::create_dir_all(location.parent().expect("location has a parent"))?;
+    let path = root.canonicalize()?;
+    std::fs::write(location, toml::to_string(&Location { path })?)?;
+    Ok(())
+}
+
+#[derive(serde::Serialize)]
+struct Location {
+    path: PathBuf,
 }
 
 pub fn manifest() -> Result<PathBuf, DotError> {

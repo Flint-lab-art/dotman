@@ -88,19 +88,20 @@ pub fn init(path: Option<PathBuf>, no_git: bool, force_git: bool) -> Result<(), 
     };
 
     config::initialize_at(&root)?;
+    config::set_root(&root)?;
     if use_git && !root.join(".git").exists() {
         git::initialize(&root, remote.as_deref())?;
     } else if use_git && let Some(remote) = remote.as_deref() {
-        let status = std::process::Command::new("git")
+        let output = std::process::Command::new("git")
             .args(["remote", "get-url", "origin"])
             .current_dir(&root)
-            .status()?;
-        if !status.success() {
-            std::process::Command::new("git")
-                .args(["remote", "add", "origin", remote])
-                .current_dir(&root)
-                .status()?;
+            .output()?;
+        if output.status.success() {
+            return Err(DotError::Message(
+                "origin remote already exists; update it with `dotman git remote set-url origin <url>`".into(),
+            ));
         }
+        git::add_remote(&root, remote)?;
     }
     let settings = format!("backup = {backup}\n");
     std::fs::write(root.join("config.toml"), settings)?;
@@ -170,7 +171,7 @@ pub fn remove(name: &str) -> Result<(), DotError> {
 pub fn status() -> Result<(), DotError> {
     for entry in store::load()?.entry {
         let status = file::status(&entry)?;
-        println!("{}\t{:?}\t{}", entry.name, status, entry.target);
+        println!("{}\t{}\t{}", entry.name, status, entry.target);
     }
     Ok(())
 }

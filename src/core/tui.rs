@@ -147,7 +147,7 @@ pub fn run() -> Result<(), DotError> {
 
 fn entry_line(entry: &Entry) -> ListItem<'static> {
     let status = file::status(entry)
-        .map(|status| format!("{status:?}"))
+        .map(|status| status.to_string())
         .unwrap_or_else(|error| error.to_string());
     ListItem::new(Line::from(vec![
         Span::styled(

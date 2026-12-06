@@ -1,10 +1,15 @@
 use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::{fs::OpenOptions, io};
 
 use crate::core::{
     config,
     error::DotError,
     store::{self, Entry},
 };
+
+static BACKUP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
+static APPLY_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
 pub fn source_path(source: &str) -> Result<PathBuf, DotError> {
     source_path_at(&config::root()?, source)
@@ -56,16 +61,103 @@ pub fn apply(entry: &Entry) -> Result<(), DotError> {
         let stamp = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default()
-            .as_secs();
-        let backup = config::backups()?.join(format!("{}-{stamp}", entry.name));
-        std::fs::create_dir_all(config::backups()?)?;
-        std::fs::copy(&target, backup)?;
+            .as_nanos();
+        let backup_dir = config::backups()?;
+        std::fs::create_dir_all(&backup_dir)?;
+        create_backup(&target, &backup_dir, &entry.name, stamp)?;
     }
     if let Some(parent) = target.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    std::fs::copy(source, target)?;
+    atomic_replace(&source, &target)?;
     Ok(())
+}
+
+fn atomic_replace(source: &Path, target: &Path) -> Result<(), DotError> {
+    let parent = target
+        .parent()
+        .filter(|path| !path.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let file_name = target
+        .file_name()
+        .ok_or_else(|| DotError::InvalidPath(target.to_path_buf()))?;
+
+    loop {
+        let sequence = APPLY_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+        let mut temp_name = file_name.to_os_string();
+        temp_name.push(format!(".dotman-tmp-{}-{sequence}", std::process::id()));
+        let temp_path = parent.join(temp_name);
+        let mut temp = match OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temp_path)
+        {
+            Ok(file) => file,
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(error.into()),
+        };
+
+        let result = (|| -> io::Result<()> {
+            let mut input = std::fs::File::open(source)?;
+            io::copy(&mut input, &mut temp)?;
+            temp.set_permissions(input.metadata()?.permissions())?;
+            temp.sync_all()?;
+            drop(temp);
+            replace_file(&temp_path, target)
+        })();
+        if let Err(error) = result {
+            let _ = std::fs::remove_file(&temp_path);
+            return Err(error.into());
+        }
+        return Ok(());
+    }
+}
+
+#[cfg(windows)]
+fn replace_file(temp: &Path, target: &Path) -> io::Result<()> {
+    if target.exists() {
+        let backup = target.with_extension(format!("dotman-old-{}", std::process::id()));
+        std::fs::rename(target, &backup)?;
+        match std::fs::rename(temp, target) {
+            Ok(()) => {
+                let _ = std::fs::remove_file(backup);
+                Ok(())
+            }
+            Err(error) => {
+                let _ = std::fs::rename(backup, target);
+                Err(error)
+            }
+        }
+    } else {
+        std::fs::rename(temp, target)
+    }
+}
+
+#[cfg(not(windows))]
+fn replace_file(temp: &Path, target: &Path) -> io::Result<()> {
+    std::fs::rename(temp, target)
+}
+
+fn create_backup(source: &Path, directory: &Path, name: &str, stamp: u128) -> Result<(), DotError> {
+    loop {
+        let sequence = BACKUP_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+        let candidate = directory.join(format!("{name}-{stamp}-{sequence}"));
+        match OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&candidate)
+        {
+            Ok(mut destination) => {
+                if let Err(error) = io::copy(&mut std::fs::File::open(source)?, &mut destination) {
+                    let _ = std::fs::remove_file(candidate);
+                    return Err(error.into());
+                }
+                return Ok(());
+            }
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(error.into()),
+        }
+    }
 }
 
 pub fn remove(name: &str) -> Result<Entry, DotError> {
@@ -78,11 +170,23 @@ pub fn remove(name: &str) -> Result<Entry, DotError> {
         .ok_or_else(|| DotError::EntryNotFound(name.into()))?;
     let entry = &manifest.entry[index];
     let source = source_path_at(&root, &entry.source)?;
-    if source.is_file() {
-        std::fs::remove_file(&source)?;
-    }
+    let tombstone = if source.is_file() {
+        let path = source.with_extension(format!("dotman-remove-{}", std::process::id()));
+        std::fs::rename(&source, &path)?;
+        Some(path)
+    } else {
+        None
+    };
     let entry = manifest.entry.remove(index);
-    store::save(&manifest)?;
+    if let Err(error) = store::save(&manifest) {
+        if let Some(tombstone) = tombstone.as_ref() {
+            let _ = std::fs::rename(tombstone, &source);
+        }
+        return Err(error);
+    }
+    if let Some(tombstone) = tombstone {
+        std::fs::remove_file(tombstone)?;
+    }
     Ok(entry)
 }
 
@@ -92,6 +196,17 @@ pub enum Status {
     TargetMissing,
     Synced,
     Different,
+}
+
+impl std::fmt::Display for Status {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::SourceMissing => "source-missing",
+            Self::TargetMissing => "target-missing",
+            Self::Synced => "synced",
+            Self::Different => "different",
+        })
+    }
 }
 
 pub fn status(entry: &Entry) -> Result<Status, DotError> {
@@ -142,7 +257,7 @@ fn expand_at(root: &Path, target: &str) -> Result<PathBuf, DotError> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Status, remove, status_at};
+    use super::{Status, atomic_replace, remove, status_at};
     use crate::core::store::{self, Entry, Manifest};
 
     fn test_home() -> std::path::PathBuf {
@@ -198,6 +313,37 @@ mod tests {
         assert!(!home.join("files/sample").exists());
         assert!(store::load().unwrap().entry.is_empty());
         unsafe { std::env::remove_var("DOTMAN_HOME") };
+        std::fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn atomic_replace_writes_complete_file_and_cleans_up_after_failure() {
+        let home = test_home();
+        let source = home.join("source");
+        let target = home.join("target");
+        std::fs::write(&source, "complete contents").unwrap();
+        std::fs::write(&target, "old contents").unwrap();
+
+        atomic_replace(&source, &target).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&target).unwrap(),
+            "complete contents"
+        );
+
+        let bad_source = home.join("missing");
+        assert!(atomic_replace(&bad_source, &target).is_err());
+        assert_eq!(
+            std::fs::read_to_string(&target).unwrap(),
+            "complete contents"
+        );
+        assert_eq!(
+            std::fs::read_dir(&home)
+                .unwrap()
+                .filter_map(Result::ok)
+                .filter(|entry| entry.file_name().to_string_lossy().contains("dotman-tmp"))
+                .count(),
+            0
+        );
         std::fs::remove_dir_all(home).unwrap();
     }
 }
