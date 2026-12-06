@@ -69,11 +69,14 @@ pub fn localized_command() -> clap::Command {
         .mut_subcommand("add", |subcommand| {
             subcommand
                 .about(crate::i18n::tr(
-                    "Add a file to managed storage.",
-                    "将文件添加到托管目录。",
+                    "Add a file or directory to managed storage.",
+                    "将文件或目录添加到托管目录。",
                 ))
                 .mut_arg("path", |arg| {
-                    arg.help(crate::i18n::tr("File to add", "要添加的文件"))
+                    arg.help(crate::i18n::tr(
+                        "File or directory to add",
+                        "要添加的文件或目录",
+                    ))
                 })
                 .mut_arg("name", |arg| {
                     arg.help(crate::i18n::tr(
@@ -171,6 +174,12 @@ pub fn localized_command() -> clap::Command {
                 "Open the interactive configuration manager.",
                 "打开交互式配置管理界面。",
             ))
+        })
+        .mut_subcommand("version", |subcommand| {
+            subcommand.about(crate::i18n::tr(
+                "Print the dotman version.",
+                "输出 dotman 版本号。",
+            ))
         });
     let subcommand_template = crate::i18n::tr(
         "{before-help}{about-with-newline}\nUsage: {usage}\n\nArguments:\n{positionals}\n\nOptions:\n{options}\n{after-help}",
@@ -264,6 +273,8 @@ pub enum Command {
         args: Vec<String>,
     },
     Tui,
+    /// Print the dotman version.
+    Version,
     /// Show localized help for dotman or a command.
     Help {
         /// Optional command name.
@@ -300,6 +311,10 @@ pub fn show_help(command_name: Option<&str>) -> Result<(), DotError> {
         command.write_help(&mut io::stdout())?;
     }
     Ok(())
+}
+
+pub fn version() {
+    println!("dotman {}", env!("CARGO_PKG_VERSION"));
 }
 
 pub fn completions(shell: CompletionShell) -> Result<(), DotError> {
@@ -428,7 +443,7 @@ pub fn add(path: PathBuf, name: Option<String>, target: Option<String>) -> Resul
             DotError::Message(
                 crate::i18n::tr(
                     "cannot infer entry name; pass --name",
-                    "无法从文件名推断条目名称，请使用 --name 指定。",
+                    "无法从文件或目录名推断条目名称，请使用 --name 指定。",
                 )
                 .into(),
             )
@@ -461,7 +476,7 @@ pub fn list(plain: bool) -> Result<(), DotError> {
                 "{}",
                 crate::i18n::tr(
                     "No managed entries. Add one with: dotman add <path>",
-                    "还没有托管条目。可运行：dotman add <路径>"
+                    "还没有托管条目。可运行：dotman add <文件或目录>"
                 )
             );
         }
@@ -508,7 +523,7 @@ pub fn status(plain: bool) -> Result<(), DotError> {
                 "{}",
                 crate::i18n::tr(
                     "No managed entries. Add one with: dotman add <path>",
-                    "还没有托管条目。可运行：dotman add <路径>"
+                    "还没有托管条目。可运行：dotman add <文件或目录>"
                 )
             );
         }

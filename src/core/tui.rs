@@ -1,17 +1,17 @@
 use std::io;
 
 use crossterm::{
-    event::{self, Event, KeyCode, KeyEventKind},
+    event::{self, Event, KeyCode, KeyEventKind, KeyModifiers},
     execute,
     terminal::{EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode},
 };
 use ratatui::{
-    Terminal,
+    Frame, Terminal,
     backend::CrosstermBackend,
-    layout::{Constraint, Direction, Layout},
+    layout::{Alignment, Constraint, Direction, Layout, Rect},
     style::{Color, Modifier, Style},
     text::{Line, Span, Text},
-    widgets::{Block, Borders, List, ListItem, ListState, Paragraph},
+    widgets::{Block, Borders, Clear, List, ListItem, ListState, Paragraph},
 };
 
 use crate::core::{
@@ -47,6 +47,76 @@ enum Filter {
     NeedsAttention,
     Different,
     Synced,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum FormKind {
+    Import,
+    Create,
+}
+
+struct EntryForm {
+    kind: FormKind,
+    fields: Vec<String>,
+    active: usize,
+}
+
+impl EntryForm {
+    fn new(kind: FormKind) -> Self {
+        let count = 3;
+        Self {
+            kind,
+            fields: vec![String::new(); count],
+            active: 0,
+        }
+    }
+
+    fn submit(&self) -> Result<Entry, DotError> {
+        let (name, path, target) = if self.kind == FormKind::Import {
+            let path = self.fields[0].trim();
+            let inferred = std::path::Path::new(path)
+                .file_name()
+                .map(|part| {
+                    part.to_string_lossy()
+                        .trim_start_matches('.')
+                        .replace('.', "-")
+                })
+                .unwrap_or_default();
+            let name = if self.fields[1].trim().is_empty() {
+                inferred
+            } else {
+                self.fields[1].trim().to_string()
+            };
+            let target = if self.fields[2].trim().is_empty() {
+                path
+            } else {
+                self.fields[2].trim()
+            };
+            (name, path, target)
+        } else {
+            (self.fields[0].trim().to_string(), "", self.fields[1].trim())
+        };
+        if name.is_empty()
+            || target.is_empty()
+            || (self.kind == FormKind::Import && path.is_empty())
+        {
+            return Err(DotError::Message(
+                crate::i18n::tr(
+                    "Source path is required (new files also need a target path)",
+                    "来源路径为必填项（新建文件还需填写目标路径）。",
+                )
+                .into(),
+            ));
+        }
+        match self.kind {
+            FormKind::Import => file::add(
+                std::path::Path::new(path),
+                &name,
+                (target != path).then(|| target.to_string()),
+            ),
+            FormKind::Create => file::create(&name, target, &self.fields[2]),
+        }
+    }
 }
 
 impl Filter {
@@ -86,10 +156,11 @@ pub fn run() -> Result<(), DotError> {
     let mut detail_scroll = 0u16;
     let mut search = String::new();
     let mut searching = false;
+    let mut form: Option<EntryForm> = None;
     let mut filter = Filter::All;
     let mut message = crate::i18n::tr(
-        "/ search  f filter  j/k select  PgUp/PgDn scroll  a apply  e edit  d remove  q quit",
-        "/ 搜索  f 筛选  j/k 选择  PgUp/PgDn 滚动  a 应用  e 编辑  d 删除  q 退出",
+        "/ search  A add path  n new file  f filter  j/k select  PgUp/PgDn scroll  a apply  e edit  d remove  q quit",
+        "/ 搜索  A 添加路径  n 新建文件  f 筛选  j/k 选择  PgUp/PgDn 滚动  a 应用  e 编辑  d 删除  q 退出",
     )
     .to_string();
 
@@ -173,12 +244,84 @@ pub fn run() -> Result<(), DotError> {
                 )
             };
             frame.render_widget(Paragraph::new(footer), areas[1]);
+            if let Some(form) = form.as_ref() {
+                render_form(frame, form);
+            }
         })?;
 
         let Event::Key(key) = event::read()? else {
             continue;
         };
         if key.kind != KeyEventKind::Press {
+            continue;
+        }
+        if let Some(active_form) = form.as_mut() {
+            match key.code {
+                KeyCode::Esc => {
+                    form = None;
+                    message = crate::i18n::tr("Cancelled", "已取消").to_string();
+                }
+                KeyCode::Tab | KeyCode::Down => {
+                    active_form.active = (active_form.active + 1) % active_form.fields.len();
+                }
+                KeyCode::BackTab | KeyCode::Up => {
+                    active_form.active = active_form
+                        .active
+                        .checked_sub(1)
+                        .unwrap_or(active_form.fields.len() - 1);
+                }
+                KeyCode::Backspace => {
+                    active_form.fields[active_form.active].pop();
+                }
+                KeyCode::Enter if active_form.kind == FormKind::Import => {
+                    if active_form.active + 1 < active_form.fields.len() {
+                        active_form.active += 1;
+                    } else {
+                        match active_form.submit() {
+                            Ok(entry) => {
+                                entries.push(entry.clone());
+                                selected = entries.len() - 1;
+                                search.clear();
+                                filter = Filter::All;
+                                message = format!(
+                                    "{} {}",
+                                    crate::i18n::tr("Added", "已添加"),
+                                    entry.name
+                                );
+                            }
+                            Err(error) => message = crate::i18n::error_message(&error),
+                        }
+                        form = None;
+                    }
+                }
+                KeyCode::Enter
+                    if active_form.kind == FormKind::Create
+                        && key.modifiers.contains(KeyModifiers::CONTROL) =>
+                {
+                    match active_form.submit() {
+                        Ok(entry) => {
+                            entries.push(entry.clone());
+                            selected = entries.len() - 1;
+                            search.clear();
+                            filter = Filter::All;
+                            message =
+                                format!("{} {}", crate::i18n::tr("Created", "已创建"), entry.name);
+                        }
+                        Err(error) => message = crate::i18n::error_message(&error),
+                    }
+                    form = None;
+                }
+                KeyCode::Enter
+                    if active_form.kind == FormKind::Create && active_form.active < 2 =>
+                {
+                    active_form.active += 1;
+                }
+                KeyCode::Enter if active_form.kind == FormKind::Create => {
+                    active_form.fields[active_form.active].push('\n');
+                }
+                KeyCode::Char(character) => active_form.fields[active_form.active].push(character),
+                _ => {}
+            }
             continue;
         }
         if searching {
@@ -210,6 +353,12 @@ pub fn run() -> Result<(), DotError> {
                 filter = filter.next();
                 selected = 0;
                 detail_scroll = 0;
+            }
+            KeyCode::Char('A') => {
+                form = Some(EntryForm::new(FormKind::Import));
+            }
+            KeyCode::Char('n') => {
+                form = Some(EntryForm::new(FormKind::Create));
             }
             KeyCode::Down | KeyCode::Char('j') if !visible.is_empty() => {
                 selected = (selected + 1).min(visible.len() - 1);
@@ -299,6 +448,114 @@ pub fn run() -> Result<(), DotError> {
     Ok(())
 }
 
+fn render_form(frame: &mut Frame<'_>, form: &EntryForm) {
+    let area = centered_rect(
+        78,
+        if form.kind == FormKind::Create {
+            62
+        } else {
+            48
+        },
+        frame.area(),
+    );
+    frame.render_widget(Clear, area);
+    let title = match form.kind {
+        FormKind::Import => crate::i18n::tr("Add file or directory", "添加文件或目录"),
+        FormKind::Create => crate::i18n::tr("Create configuration", "新建配置"),
+    };
+    frame.render_widget(Block::default().borders(Borders::ALL).title(title), area);
+    let labels = match form.kind {
+        FormKind::Import => [
+            crate::i18n::tr("Source path", "来源路径"),
+            crate::i18n::tr("Name (optional)", "名称（可选）"),
+            crate::i18n::tr("Target path (optional)", "目标路径（可选）"),
+        ],
+        FormKind::Create => [
+            crate::i18n::tr("Entry name", "条目名称"),
+            crate::i18n::tr("Target path", "目标路径"),
+            crate::i18n::tr("Initial content", "初始内容"),
+        ],
+    };
+    let constraints = if form.kind == FormKind::Create {
+        vec![
+            Constraint::Length(3),
+            Constraint::Length(3),
+            Constraint::Min(5),
+            Constraint::Length(2),
+        ]
+    } else {
+        vec![
+            Constraint::Length(3),
+            Constraint::Length(3),
+            Constraint::Length(3),
+            Constraint::Length(2),
+        ]
+    };
+    let rows = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints(constraints)
+        .margin(1)
+        .split(area);
+    for (index, row) in rows.iter().take(3).enumerate() {
+        let active = index == form.active;
+        let label = if active {
+            format!("› {}", labels[index])
+        } else {
+            labels[index].to_string()
+        };
+        let style = if active {
+            Style::default()
+                .fg(Color::Cyan)
+                .add_modifier(Modifier::BOLD)
+        } else {
+            Style::default()
+        };
+        let mut value = form.fields[index].clone();
+        if active {
+            value.push('▏');
+        }
+        frame.render_widget(
+            Paragraph::new(value)
+                .style(style)
+                .wrap(ratatui::widgets::Wrap { trim: false })
+                .block(Block::default().borders(Borders::ALL).title(label)),
+            *row,
+        );
+    }
+    let hint = match form.kind {
+        FormKind::Import => crate::i18n::tr(
+            "Source required · name/target optional · Enter add · Esc cancel",
+            "来源路径必填，名称/目标可选 · Enter 添加 · Esc 取消",
+        ),
+        FormKind::Create => crate::i18n::tr(
+            "Tab next field · Ctrl-Enter create · Esc cancel",
+            "Tab 切换字段 · Ctrl-Enter 创建 · Esc 取消",
+        ),
+    };
+    frame.render_widget(Paragraph::new(hint).alignment(Alignment::Center), rows[3]);
+}
+
+fn centered_rect(width: u16, height: u16, area: Rect) -> Rect {
+    let width = width.min(area.width.saturating_sub(2));
+    let height = height.min(area.height.saturating_sub(2));
+    let horizontal = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([
+            Constraint::Length((area.width - width) / 2),
+            Constraint::Length(width),
+            Constraint::Min(0),
+        ])
+        .split(area);
+    Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Length((area.height - height) / 2),
+            Constraint::Length(height),
+            Constraint::Min(0),
+        ])
+        .split(horizontal[1])[1]
+}
+
 fn visible_entries(entries: &[Entry], search: &str, filter: Filter) -> Vec<usize> {
     let query = search.to_lowercase();
     entries
@@ -371,6 +628,11 @@ fn localized_status(status: &str) -> &str {
 }
 
 fn detail_text(entry: &Entry) -> Text<'static> {
+    if let Ok(source) = file::source_path(&entry.source)
+        && source.is_dir()
+    {
+        return Text::raw(directory_detail(entry, &source));
+    }
     let status = file::status(entry)
         .map(|status| status.to_string())
         .unwrap_or_else(|error| crate::i18n::error_message(&error));
@@ -489,4 +751,96 @@ fn detail_text(entry: &Entry) -> Text<'static> {
         ])
     }));
     Text::from(lines)
+}
+
+fn directory_detail(entry: &Entry, source: &std::path::Path) -> String {
+    let status = file::status(entry)
+        .map(|status| status.to_string())
+        .unwrap_or_else(|error| crate::i18n::error_message(&error));
+    let mut output = format!(
+        "{}: {}\n{}: {}\n{}: {}\n{}: {}\n{}: {}\n\n",
+        crate::i18n::tr("Name", "名称"),
+        entry.name,
+        crate::i18n::tr("Status", "状态"),
+        localized_status(&status),
+        crate::i18n::tr("Source directory", "来源目录"),
+        entry.source,
+        crate::i18n::tr("Target directory", "目标目录"),
+        entry.target,
+        crate::i18n::tr("Backup", "备份"),
+        if entry.backup {
+            crate::i18n::tr("enabled", "启用")
+        } else {
+            crate::i18n::tr("disabled", "关闭")
+        }
+    );
+    let target = match config::expand(&entry.target) {
+        Ok(target) => target,
+        Err(error) => return format!("{output}{}", crate::i18n::error_message(&error)),
+    };
+    for item in walkdir::WalkDir::new(source).follow_links(false) {
+        let item = match item {
+            Ok(item) => item,
+            Err(error) => {
+                output.push_str(&format!("\n{error}"));
+                break;
+            }
+        };
+        if !item.file_type().is_file() {
+            continue;
+        }
+        let relative = match item.path().strip_prefix(source) {
+            Ok(relative) => relative,
+            Err(error) => {
+                output.push_str(&format!("\n{error}"));
+                break;
+            }
+        };
+        let target_file = target.join(relative);
+        let source_text = match std::fs::read_to_string(item.path()) {
+            Ok(text) => text,
+            Err(error) => {
+                output.push_str(&format!("\n{}: {error}", relative.display()));
+                continue;
+            }
+        };
+        let target_text = match std::fs::read_to_string(target_file) {
+            Ok(text) => text,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                output.push_str(&format!("\n+ {}", relative.display()));
+                continue;
+            }
+            Err(error) => {
+                output.push_str(&format!("\n{}: {error}", relative.display()));
+                continue;
+            }
+        };
+        let diff = similar::TextDiff::from_lines(&target_text, &source_text);
+        let additions = diff
+            .iter_all_changes()
+            .filter(|change| change.tag() == similar::ChangeTag::Insert)
+            .count();
+        let deletions = diff
+            .iter_all_changes()
+            .filter(|change| change.tag() == similar::ChangeTag::Delete)
+            .count();
+        if additions + deletions > 0 {
+            output.push_str(&format!(
+                "\n{} {} (+{additions} -{deletions})",
+                relative.display(),
+                crate::i18n::tr("changed", "已修改")
+            ));
+            for change in diff.iter_all_changes() {
+                if change.tag() != similar::ChangeTag::Equal {
+                    let marker = if change.tag() == similar::ChangeTag::Insert {
+                        "+"
+                    } else {
+                        "-"
+                    };
+                    output.push_str(&format!("\n{marker}{}", change.to_string().trim_end()));
+                }
+            }
+        }
+    }
+    output
 }

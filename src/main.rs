@@ -33,6 +33,10 @@ fn run() -> Result<(), DotError> {
         Command::Edit { name } => cli::edit(&name),
         Command::Git { args } => cli::git(args),
         Command::Tui => cli::tui(),
+        Command::Version => {
+            cli::version();
+            Ok(())
+        }
         Command::Help { command } => cli::show_help(command.as_deref()),
         Command::Completions { shell } => cli::completions(shell),
     }

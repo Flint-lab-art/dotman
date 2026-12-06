@@ -86,6 +86,88 @@ fn cli_can_add_compare_apply_and_remove_a_config_file() {
 }
 
 #[test]
+fn cli_add_apply_and_remove_preserves_nested_directory_structure() {
+    let home = TestHome::new();
+    let input = home.path().join("nvim");
+    let target = home.path().join("target").join("nvim");
+    std::fs::create_dir_all(input.join("lua/plugins")).unwrap();
+    std::fs::write(input.join("init.lua"), "vim.opt.number = true\n").unwrap();
+    std::fs::write(input.join("lua/plugins/example.lua"), "return {}\n").unwrap();
+    std::fs::create_dir_all(target.join("obsolete")).unwrap();
+    std::fs::write(target.join("obsolete/old.lua"), "old\n").unwrap();
+
+    assert!(home.run(&["init", "--no-git"]).status.success());
+    let add = Command::new(env!("CARGO_BIN_EXE_dotman"))
+        .arg("add")
+        .arg(&input)
+        .args(["--name", "nvim", "--target"])
+        .arg(&target)
+        .env("DOTMAN_HOME", home.path())
+        .env("LC_ALL", "C")
+        .output()
+        .unwrap();
+    assert!(
+        add.status.success(),
+        "{}",
+        String::from_utf8_lossy(&add.stderr)
+    );
+
+    assert!(stdout(home.run(&["status"])).contains("different"));
+    assert!(home.run(&["apply", "nvim"]).status.success());
+    assert_eq!(
+        std::fs::read_to_string(target.join("init.lua")).unwrap(),
+        "vim.opt.number = true\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(target.join("lua/plugins/example.lua")).unwrap(),
+        "return {}\n"
+    );
+    assert!(!target.join("obsolete/old.lua").exists());
+    assert!(stdout(home.run(&["status"])).contains("synced"));
+
+    std::fs::write(
+        target.join("lua/plugins/example.lua"),
+        "return { changed = true }\n",
+    )
+    .unwrap();
+    let diff = stdout(home.run(&["diff", "nvim"]));
+    assert!(diff.contains("lua/plugins/example.lua"));
+    assert!(diff.contains("-return { changed = true }"));
+    assert!(diff.contains("+return {}"));
+
+    assert!(home.run(&["remove", "nvim"]).status.success());
+    assert!(target.join("init.lua").exists());
+    assert!(!home.path().join("files/nvim-nvim").exists());
+}
+
+#[test]
+fn add_expands_tilde_in_source_path() {
+    let home = TestHome::new();
+    let user_home = home.path().join("user-home");
+    let source = user_home.join(".config/uv");
+    std::fs::create_dir_all(&source).unwrap();
+    std::fs::write(source.join("config.toml"), "cache-dir = '/tmp/cache'\n").unwrap();
+    assert!(home.run(&["init", "--no-git"]).status.success());
+
+    let output = Command::new(env!("CARGO_BIN_EXE_dotman"))
+        .args(["add", "~/.config/uv", "--name", "uv"])
+        .env("DOTMAN_HOME", home.path())
+        .env("HOME", &user_home)
+        .env("LC_ALL", "C")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        std::fs::read_to_string(home.path().join("files/uv-uv/config.toml")).unwrap(),
+        "cache-dir = '/tmp/cache'\n"
+    );
+}
+
+#[test]
 fn custom_init_path_is_used_by_later_commands_without_environment_override() {
     let home = TestHome::new();
     let data = home.path().join("selected-data");
@@ -163,7 +245,7 @@ fn help_text_follows_locale_and_documents_both_languages() {
         .unwrap();
     let chinese = String::from_utf8(chinese.stdout).unwrap();
     assert!(chinese.contains("用法："));
-    assert!(chinese.contains("要添加的文件"));
+    assert!(chinese.contains("要添加的文件或目录"));
     assert!(chinese.contains("显示帮助信息"));
 
     let english = Command::new(binary)
@@ -174,8 +256,21 @@ fn help_text_follows_locale_and_documents_both_languages() {
         .unwrap();
     let english = String::from_utf8(english.stdout).unwrap();
     assert!(english.contains("Usage:"));
-    assert!(english.contains("File to add"));
+    assert!(english.contains("File or directory to add"));
     assert!(english.contains("Print help"));
+}
+
+#[test]
+fn version_subcommand_prints_package_version() {
+    let output = Command::new(env!("CARGO_BIN_EXE_dotman"))
+        .arg("version")
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    assert_eq!(
+        stdout(output).trim(),
+        format!("dotman {}", env!("CARGO_PKG_VERSION"))
+    );
 }
 
 #[test]

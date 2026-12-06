@@ -41,15 +41,16 @@ dotman apply zshrc
 ## Commands
 
 - `dotman init` interactively configures the data directory, Git tracking and optional remote, and apply backups. Use `--path <dir>` to select a data directory, `--no-git` to skip Git, or `--git` to enable it without prompting. Non-interactive runs initialize defaults.
-- `dotman add <path> [--name <name>] [--target <path>]` adds a file.
+- `dotman add <path> [--name <name>] [--target <path>]` adds a file or an entire directory tree. Directory structure is preserved; symbolic links are rejected.
 - `dotman list [--plain]` lists entries as a table or tab-separated rows for scripts.
 - `dotman status [--plain]` reports `source-missing`, `target-missing`, `synced`, or `different` in a table or tab-separated rows.
 - `dotman remove <name>` removes an entry and its stored copy. It does not modify the target file.
-- `dotman diff <name>` compares the stored file with its target.
+- `dotman diff <name>` compares the stored file with its target; for directory entries it reports changed and new files.
 - `dotman edit <name>` opens the stored file in `$VISUAL`, `$EDITOR`, or `vi`.
-- `dotman apply <name>...` copies selected files to their targets and backs up existing targets. `--all` applies every entry; batch applies show a preview and ask for confirmation in a terminal. Use `--yes` for automation.
+- `dotman apply <name>...` copies selected files or mirrors selected directory trees to their targets, backing up existing targets. Directory apply removes target files absent from the managed tree. `--all` applies every entry; batch applies show a preview and ask for confirmation in a terminal. Use `--yes` for automation.
 - `dotman git <git arguments...>` runs Git in the dotman data directory.
-- `dotman tui` opens a split-pane list with details and diff. Use `/` to search, `f` to filter, arrows or `j`/`k` to select, PageUp/PageDown or `J`/`K` to scroll details, `a` to apply, `e` to edit, `d` to remove after confirmation, and `q` to quit.
+- `dotman version` prints the installed version (`--version` is also supported).
+- `dotman tui` opens a split-pane list with details and diff. Use `A` to open the import dialog, `n` to open the new-file dialog, `/` to search, `f` to filter, arrows or `j`/`k` to select, PageUp/PageDown or `J`/`K` to scroll details, `a` to apply, `e` to edit, `d` to remove after confirmation, and `q` to quit. Dialogs use Tab to move between fields, Enter to advance/confirm import, Ctrl-Enter to create, and Esc to cancel.
 
 ## Data location and settings
 
