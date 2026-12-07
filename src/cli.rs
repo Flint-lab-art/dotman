@@ -16,11 +16,13 @@ use crate::core::{
     name = "dotman",
     version,
     about = "Manage configuration files",
-    disable_help_subcommand = true
+    disable_help_subcommand = true,
+    subcommand_required = false,
+    arg_required_else_help = false
 )]
 pub struct Cli {
     #[command(subcommand)]
-    pub command: Command,
+    pub command: Option<Command>,
 }
 
 pub fn localized_command() -> clap::Command {
@@ -344,7 +346,7 @@ pub fn init(path: Option<PathBuf>, no_git: bool, force_git: bool) -> Result<(), 
         }
         None => default_root,
     };
-    let (use_git, remote, backup) = if interactive {
+    let (use_git, remote, backup, default_ui) = if interactive {
         let use_git = if no_git {
             false
         } else if force_git {
@@ -371,9 +373,10 @@ pub fn init(path: Option<PathBuf>, no_git: bool, force_git: bool) -> Result<(), 
             ),
             true,
         )?;
-        (use_git, remote, backup)
+        let default_ui = prompt_default_ui()?;
+        (use_git, remote, backup, default_ui)
     } else {
-        (!no_git, None, true)
+        (!no_git, None, true, config::DefaultUi::Cli)
     };
 
     config::initialize_at(&root)?;
@@ -395,7 +398,13 @@ pub fn init(path: Option<PathBuf>, no_git: bool, force_git: bool) -> Result<(), 
         }
         git::add_remote(&root, remote)?;
     }
-    let settings = format!("backup = {backup}\n");
+    let settings = format!(
+        "backup = {backup}\ndefault_ui = \"{}\"\n",
+        match default_ui {
+            config::DefaultUi::Cli => "cli",
+            config::DefaultUi::Tui => "tui",
+        }
+    );
     std::fs::write(root.join("config.toml"), settings)?;
     println!(
         "{} {}",
@@ -403,6 +412,20 @@ pub fn init(path: Option<PathBuf>, no_git: bool, force_git: bool) -> Result<(), 
         root.display()
     );
     Ok(())
+}
+
+fn prompt_default_ui() -> Result<config::DefaultUi, DotError> {
+    let value = prompt(
+        crate::i18n::tr("Default interface (cli/tui)", "默认界面（cli/tui）"),
+        "cli",
+    )?;
+    match value.trim().to_ascii_lowercase().as_str() {
+        "cli" => Ok(config::DefaultUi::Cli),
+        "tui" => Ok(config::DefaultUi::Tui),
+        _ => Err(DotError::Message(
+            crate::i18n::tr("choose cli or tui", "请选择 cli 或 tui。").into(),
+        )),
+    }
 }
 
 fn prompt(label: &str, default: &str) -> Result<String, DotError> {

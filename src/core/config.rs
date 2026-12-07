@@ -2,6 +2,13 @@ use std::path::PathBuf;
 
 use crate::core::error::DotError;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DefaultUi {
+    Cli,
+    Tui,
+}
+
 pub fn root() -> Result<PathBuf, DotError> {
     if let Some(path) = std::env::var_os("DOTMAN_HOME") {
         return Ok(PathBuf::from(path));
@@ -73,6 +80,23 @@ pub fn backup_enabled() -> Result<bool, DotError> {
     }
     let settings: Settings = toml::from_str(&std::fs::read_to_string(path)?)?;
     Ok(settings.backup)
+}
+
+pub fn default_ui() -> Result<DefaultUi, DotError> {
+    let path = root()?.join("config.toml");
+    if !path.exists() {
+        return Ok(DefaultUi::Cli);
+    }
+    #[derive(serde::Deserialize)]
+    struct Settings {
+        #[serde(default = "default_cli")]
+        default_ui: DefaultUi,
+    }
+    fn default_cli() -> DefaultUi {
+        DefaultUi::Cli
+    }
+    let settings: Settings = toml::from_str(&std::fs::read_to_string(path)?)?;
+    Ok(settings.default_ui)
 }
 
 pub fn initialize_at(root: &std::path::Path) -> Result<(), DotError> {

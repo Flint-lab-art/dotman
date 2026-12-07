@@ -22,7 +22,13 @@ fn run() -> Result<(), DotError> {
 
     let matches = cli::localized_command().get_matches();
     let cli = Cli::from_arg_matches(&matches).expect("clap command matches Cli definition");
-    match cli.command {
+    let Some(command) = cli.command else {
+        return match core::config::default_ui()? {
+            core::config::DefaultUi::Cli => cli::show_help(None),
+            core::config::DefaultUi::Tui => cli::tui(),
+        };
+    };
+    match command {
         Command::Init { path, no_git, git } => cli::init(path, no_git, git),
         Command::Add { path, name, target } => cli::add(path, name, target),
         Command::List { plain } => cli::list(plain),

@@ -38,7 +38,7 @@ dotman apply zshrc
 
 ## 命令
 
-- `dotman init` 交互式设置数据目录、Git 和可选远程地址、应用前备份。可用 `--path <目录>` 指定数据目录、`--no-git` 关闭 Git 或 `--git` 在非交互模式启用 Git。
+- `dotman init` 交互式设置数据目录、Git 和可选远程地址、应用前备份，以及默认界面。选择 `cli` 或 `tui` 后，直接运行 `dotman` 会进入所选界面；显式子命令仍直接执行。可用 `--path <目录>` 指定数据目录、`--no-git` 关闭 Git 或 `--git` 在非交互模式启用 Git。非交互初始化默认 CLI。
 - `dotman add <路径> [--name <名称>] [--target <路径>]` 添加文件或整个目录。
 - `dotman list [--plain]` 列出条目；`--plain` 输出制表符分隔数据。
 - `dotman status [--plain]` 查看状态：`source-missing`、`target-missing`、`synced`、`different`。脚本格式中的状态保持英文稳定值。
@@ -69,6 +69,7 @@ LANG=en_US.UTF-8 dotman --help
 
 ```toml
 backup = true
+default_ui = "cli" # 或 "tui"
 ```
 
 默认启用备份。覆盖已有目标时，旧文件会以唯一名称保存到 `backups/`。关闭后应用不会创建备份。manifest 格式见 [manifest.example.toml](manifest.example.toml)。

@@ -274,6 +274,24 @@ fn version_subcommand_prints_package_version() {
 }
 
 #[test]
+fn bare_dotman_uses_configured_default_ui_and_explicit_commands_still_work() {
+    let home = TestHome::new();
+    assert!(home.run(&["init", "--no-git"]).status.success());
+    let config_path = home.path().join("config.toml");
+    let config = std::fs::read_to_string(&config_path).unwrap();
+    assert!(config.contains("default_ui = \"cli\""));
+
+    let bare = home.run(&[]);
+    assert!(bare.status.success());
+    assert!(stdout(bare).contains("Usage: dotman"));
+
+    std::fs::write(&config_path, "backup = true\ndefault_ui = \"tui\"\n").unwrap();
+    let explicit = home.run(&["--version"]);
+    assert!(explicit.status.success());
+    assert!(stdout(explicit).starts_with("dotman "));
+}
+
+#[test]
 fn zsh_completion_generation_includes_commands_and_options() {
     let output = Command::new(env!("CARGO_BIN_EXE_dotman"))
         .args(["completions", "zsh"])

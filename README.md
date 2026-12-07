@@ -40,7 +40,7 @@ dotman apply zshrc
 
 ## Commands
 
-- `dotman init` interactively configures the data directory, Git tracking and optional remote, and apply backups. Use `--path <dir>` to select a data directory, `--no-git` to skip Git, or `--git` to enable it without prompting. Non-interactive runs initialize defaults.
+- `dotman init` interactively configures the data directory, Git tracking and optional remote, apply backups, and the default interface. Choose `cli` or `tui`; running bare `dotman` opens that interface. Explicit subcommands always run directly. Use `--path <dir>` to select a data directory, `--no-git` to skip Git, or `--git` to enable it without prompting. Non-interactive runs default to CLI.
 - `dotman add <path> [--name <name>] [--target <path>]` adds a file or an entire directory tree. Directory structure is preserved; symbolic links are rejected.
 - `dotman list [--plain]` lists entries as a table or tab-separated rows for scripts.
 - `dotman status [--plain]` reports `source-missing`, `target-missing`, `synced`, or `different` in a table or tab-separated rows.
@@ -56,10 +56,11 @@ dotman apply zshrc
 
 By default, dotman stores its manifest, managed files, backups, and `config.toml` under the platform configuration directory in `dotman/`. `dotman init --path <dir>` selects a custom data directory and persists that selection in `dotman-location.toml` under the platform configuration directory. `DOTMAN_HOME` overrides the selected directory for the current process; `DOTMAN_CONFIG_DIR` changes where dotman reads and writes the location pointer.
 
-`config.toml` currently supports:
+`config.toml` supports:
 
 ```toml
 backup = true
+default_ui = "cli" # or "tui"
 ```
 
 When enabled (the default), applying over an existing target copies the old file into `backups/` with a unique nanosecond timestamp suffix. When disabled, apply replaces the target without a backup. `remove` deletes the managed copy and manifest entry but leaves the target untouched. See [manifest.example.toml](manifest.example.toml) for the manifest format.
