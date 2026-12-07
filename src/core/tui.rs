@@ -159,8 +159,8 @@ pub fn run() -> Result<(), DotError> {
     let mut form: Option<EntryForm> = None;
     let mut filter = Filter::All;
     let mut message = crate::i18n::tr(
-        "/ search  A add path  n new file  f filter  j/k select  PgUp/PgDn scroll  a apply  e edit  d remove  q quit",
-        "/ 搜索  A 添加路径  n 新建文件  f 筛选  j/k 选择  PgUp/PgDn 滚动  a 应用  e 编辑  d 删除  q 退出",
+        "/ search  A add path  n new file  f filter  j/k select  a apply  s sync  q quit",
+        "/ 搜索  A 添加路径  n 新建文件  f 筛选  j/k 选择  a 应用  s 同步  q 退出",
     )
     .to_string();
 
@@ -348,6 +348,17 @@ pub fn run() -> Result<(), DotError> {
         let visible = visible_entries(&entries, &search, filter);
         match key.code {
             KeyCode::Char('q') => break,
+            KeyCode::Char('s') => {
+                message = crate::i18n::tr("Syncing...", "正在同步...").to_string();
+                terminal.draw(|frame| {
+                    frame.render_widget(Paragraph::new(message.as_str()), frame.area())
+                })?;
+                message = match crate::core::git::sync() {
+                    Ok(()) => crate::i18n::tr("Sync complete", "同步完成").to_string(),
+                    Err(error) => crate::i18n::error_message(&error),
+                };
+                info(&mut terminal, &message)?;
+            }
             KeyCode::Char('/') => searching = true,
             KeyCode::Char('f') => {
                 filter = filter.next();
@@ -592,6 +603,37 @@ fn confirm(
             && key.kind == KeyEventKind::Press
         {
             return Ok(matches!(key.code, KeyCode::Char('y') | KeyCode::Char('Y')));
+        }
+    }
+}
+
+fn info(
+    terminal: &mut Terminal<CrosstermBackend<io::Stdout>>,
+    message: &str,
+) -> Result<(), DotError> {
+    terminal.draw(|frame| {
+        let area = centered_rect(80, 7, frame.area());
+        frame.render_widget(Clear, area);
+        frame.render_widget(
+            Paragraph::new(format!(
+                "{message}\n\n{}",
+                crate::i18n::tr("Enter / Esc to close", "按 Enter / Esc 关闭")
+            ))
+            .block(
+                Block::default()
+                    .borders(Borders::ALL)
+                    .title(crate::i18n::tr("Git sync", "Git 同步")),
+            )
+            .wrap(ratatui::widgets::Wrap { trim: true }),
+            area,
+        );
+    })?;
+    loop {
+        if let Event::Key(key) = event::read()?
+            && key.kind == KeyEventKind::Press
+            && matches!(key.code, KeyCode::Enter | KeyCode::Esc)
+        {
+            return Ok(());
         }
     }
 }

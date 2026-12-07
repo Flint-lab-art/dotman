@@ -38,6 +38,7 @@ fn run() -> Result<(), DotError> {
         Command::Apply { names, all, yes } => cli::apply(&names, all, yes),
         Command::Edit { name } => cli::edit(&name),
         Command::Git { args } => cli::git(args),
+        Command::Sync => cli::sync(),
         Command::Tui => cli::tui(),
         Command::Version => {
             cli::version();
