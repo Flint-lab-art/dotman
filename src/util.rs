@@ -8,7 +8,10 @@ pub fn edit(path: &std::path::Path) -> Result<(), DotError> {
         .unwrap_or_else(|_| "vi".into());
     let status = Command::new(editor).arg(path).status()?;
     if !status.success() {
-        return Err(DotError::Message(format!("editor exited with {status}")));
+        return Err(DotError::Message(format!(
+            "{}: {status}",
+            crate::i18n::tr("editor exited with an error", "编辑器异常退出")
+        )));
     }
     Ok(())
 }
