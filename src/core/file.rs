@@ -225,7 +225,46 @@ fn apply_directory(
     Ok(backup)
 }
 
+fn validate_target_symlinks(target: &Path) -> Result<(), DotError> {
+    // 检查目标路径及其所有父级目录
+    let mut current = Some(target);
+
+    while let Some(path) = current {
+        match std::fs::symlink_metadata(path) {
+            Ok(metadata) => {
+                if metadata.file_type().is_symlink() {
+                    return Err(DotError::Message(format!(
+                        "target path contains a symbolic link: {}",
+                        path.display()
+                    )));
+                }
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error.into()),
+        }
+
+        current = path.parent();
+    }
+
+    // 检查目标目录内部是否存在符号链接
+    if target.is_dir() {
+        for item in walkdir::WalkDir::new(target).follow_links(false) {
+            let item = item.map_err(|error| DotError::Message(error.to_string()))?;
+
+            if item.file_type().is_symlink() {
+                return Err(DotError::Message(format!(
+                    "target path contains a symbolic link: {}",
+                    item.path().display()
+                )));
+            }
+        }
+    }
+
+    Ok(())
+}
+
 fn mirror_directory(source: &Path, target: &Path) -> Result<(), DotError> {
+    validate_target_symlinks(target)?;
     let mut expected = std::collections::HashSet::new();
     for item in walkdir::WalkDir::new(source).follow_links(false) {
         let item = item.map_err(|error| DotError::Message(error.to_string()))?;

@@ -89,7 +89,8 @@ fn cli_can_add_compare_apply_and_remove_a_config_file() {
 fn cli_add_apply_and_remove_preserves_nested_directory_structure() {
     let home = TestHome::new();
     let input = home.path().join("nvim");
-    let target = home.path().join("target").join("nvim");
+    let target_home = TestHome::new();
+    let target = target_home.path().join("target").join("nvim");
     std::fs::create_dir_all(input.join("lua/plugins")).unwrap();
     std::fs::write(input.join("init.lua"), "vim.opt.number = true\n").unwrap();
     std::fs::write(input.join("lua/plugins/example.lua"), "return {}\n").unwrap();
