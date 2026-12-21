@@ -149,6 +149,7 @@ impl Filter {
 }
 
 pub fn run() -> Result<(), DotError> {
+    crate::logging::info("tui started");
     let mut guard = Some(TerminalGuard::enter()?);
     let mut terminal = Terminal::new(CrosstermBackend::new(io::stdout()))?;
     let mut entries = store::load()?.entry;
@@ -158,9 +159,10 @@ pub fn run() -> Result<(), DotError> {
     let mut searching = false;
     let mut form: Option<EntryForm> = None;
     let mut filter = Filter::All;
+    let mut pending_g = false;
     let mut message = crate::i18n::tr(
-        "/ search  A add path  n new file  f filter  j/k select  a apply  s sync  q quit",
-        "/ 搜索  A 添加路径  n 新建文件  f 筛选  j/k 选择  a 应用  s 同步  q 退出",
+        "/ search  A add path  n new file  f filter  j/k select  gg/G jump  a apply  s sync  q quit",
+"/ 搜索  A 添加路径  n 新建文件  f 筛选  j/k 选择  gg/G 跳转  a 应用  s 同步  q 退出",
     )
     .to_string();
 
@@ -346,9 +348,24 @@ pub fn run() -> Result<(), DotError> {
         }
 
         let visible = visible_entries(&entries, &search, filter);
+        if pending_g && key.code != KeyCode::Char('g') {
+            pending_g = false;
+        }
         match key.code {
             KeyCode::Char('q') => break,
+            KeyCode::Char('g') if pending_g => {
+                selected = 0;
+                detail_scroll = 0;
+                pending_g = false;
+            }
+            KeyCode::Char('g') => pending_g = true,
+            KeyCode::Char('G') => {
+                selected = visible.len().saturating_sub(1);
+                detail_scroll = 0;
+                pending_g = false;
+            }
             KeyCode::Char('s') => {
+                crate::logging::info("tui action=sync");
                 message = crate::i18n::tr("Syncing...", "正在同步...").to_string();
                 terminal.draw(|frame| {
                     frame.render_widget(Paragraph::new(message.as_str()), frame.area())
@@ -387,6 +404,7 @@ pub fn run() -> Result<(), DotError> {
             }
             KeyCode::Char('a') if let Some(index) = visible.get(selected) => {
                 let entry = &entries[*index];
+                crate::logging::info(&format!("tui action=apply name={}", entry.name));
                 if config::expand(&entry.target)?.exists()
                     && !confirm(
                         &mut terminal,
@@ -417,6 +435,7 @@ pub fn run() -> Result<(), DotError> {
                 }
             }
             KeyCode::Char('e') if let Some(index) = visible.get(selected) => {
+                crate::logging::info(&format!("tui action=edit name={}", entries[*index].name));
                 let path = file::source_path(&entries[*index].source)?;
                 drop(guard.take());
                 let edit_result = crate::util::edit(&path);
@@ -430,9 +449,20 @@ pub fn run() -> Result<(), DotError> {
                     ),
                     Err(error) => crate::i18n::error_message(&error),
                 };
+                match file::status(&entries[*index]) {
+                    Ok(status) => crate::logging::info(&format!(
+                        "tui edit finished name={} status={status}",
+                        entries[*index].name
+                    )),
+                    Err(error) => crate::logging::error(&format!(
+                        "tui edit status refresh failed name={} error={error:?}",
+                        entries[*index].name
+                    )),
+                }
             }
             KeyCode::Char('d') if let Some(index) = visible.get(selected) => {
                 let name = entries[*index].name.clone();
+                crate::logging::info(&format!("tui action=remove requested name={name}"));
                 if confirm(
                     &mut terminal,
                     &format!(

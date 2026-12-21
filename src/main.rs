@@ -1,13 +1,17 @@
 mod cli;
 mod core;
 mod i18n;
+mod logging;
 mod util;
 
 use cli::{Cli, Command};
 use core::error::DotError;
 
 fn main() {
+    logging::init();
+    logging::info("dotman started");
     if let Err(error) = run() {
+        logging::error(&format!("command failed: {error:?}"));
         eprintln!(
             "{}: {}",
             i18n::tr("error", "错误"),
@@ -15,6 +19,7 @@ fn main() {
         );
         std::process::exit(1);
     }
+    logging::info("command completed successfully");
 }
 
 fn run() -> Result<(), DotError> {

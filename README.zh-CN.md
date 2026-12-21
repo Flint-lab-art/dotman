@@ -49,7 +49,7 @@ dotman apply zshrc
 - `dotman git <Git 参数...>` 在 dotman 数据目录运行 Git。
 - `dotman sync` 自动暂存并提交数据目录中的变更（提交说明为 `Update dotfiles`），然后推送当前分支到 `origin`。无变更时只执行推送；需要已初始化 Git、配置 `origin` 且当前不处于 detached HEAD。
 - `dotman version` 输出当前版本号（也支持 `--version`）。
-- `dotman tui` 打开分栏界面。`A` 打开导入弹窗，`n` 打开新建文件弹窗，`/` 搜索，`f` 筛选，方向键或 `j`/`k` 选择，PageUp/PageDown 或 `J`/`K` 滚动详情，`a` 应用，`s` 同步 Git，`e` 编辑，`d` 确认删除，`q` 退出。弹窗中用 Tab 切换字段，Enter 前进或确认导入，Ctrl-Enter 创建，Esc 取消。
+- `dotman tui` 打开分栏界面。`A` 打开导入弹窗，`n` 打开新建文件弹窗，`/` 搜索，`f` 筛选，方向键或 `j`/`k` 选择，`gg` 跳到列表首项，`G` 跳到末项，PageUp/PageDown 或 `J`/`K` 滚动详情，`a` 应用，`s` 同步 Git，`e` 编辑，`d` 确认删除，`q` 退出。弹窗中用 Tab 切换字段，Enter 前进或确认导入，Ctrl-Enter 创建，Esc 取消。
 - `dotman help [命令]` 显示帮助。
 - `dotman completions zsh` 输出 zsh 补全脚本；也支持 `bash` 和 `fish`。
 

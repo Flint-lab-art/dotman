@@ -4,6 +4,7 @@ use crate::core::{config, error::DotError};
 
 pub fn sync() -> Result<(), DotError> {
     let root = config::root()?;
+    crate::logging::info(&format!("git sync started root={}", root.display()));
     let output = Command::new("git")
         .args(["rev-parse", "--is-inside-work-tree"])
         .current_dir(&root)
@@ -79,11 +80,13 @@ pub fn sync() -> Result<(), DotError> {
             String::from_utf8_lossy(&push.stderr).trim()
         )));
     }
+    crate::logging::info(&format!("git sync completed branch={branch}"));
     Ok(())
 }
 
 pub fn run(args: Vec<String>) -> Result<(), DotError> {
     let root = config::root()?;
+    crate::logging::info("git command started");
     std::fs::create_dir_all(&root)?;
     let status = Command::new("git").args(args).current_dir(root).status()?;
     if !status.success() {
@@ -92,10 +95,12 @@ pub fn run(args: Vec<String>) -> Result<(), DotError> {
             crate::i18n::tr("git command failed", "Git 命令失败")
         )));
     }
+    crate::logging::info("git command completed successfully");
     Ok(())
 }
 
 pub fn initialize(root: &std::path::Path, remote: Option<&str>) -> Result<(), DotError> {
+    crate::logging::info(&format!("git init started root={}", root.display()));
     if let Some(remote) = remote.filter(|url| !url.trim().is_empty())
         && !valid_remote(remote)
     {
@@ -126,6 +131,7 @@ pub fn initialize(root: &std::path::Path, remote: Option<&str>) -> Result<(), Do
             )));
         }
     }
+    crate::logging::info("git init completed");
     Ok(())
 }
 

@@ -50,7 +50,7 @@ dotman apply zshrc
 - `dotman apply <name>...` copies selected files or mirrors selected directory trees to their targets, backing up existing targets. Directory apply removes target files absent from the managed tree. `--all` applies every entry; batch applies show a preview and ask for confirmation in a terminal. Use `--yes` for automation.
 - `dotman git <git arguments...>` runs Git in the dotman data directory.
 - `dotman version` prints the installed version (`--version` is also supported).
-- `dotman tui` opens a split-pane list with details and diff. Use `A` to open the import dialog, `n` to open the new-file dialog, `/` to search, `f` to filter, arrows or `j`/`k` to select, PageUp/PageDown or `J`/`K` to scroll details, `a` to apply, `e` to edit, `d` to remove after confirmation, and `q` to quit. Dialogs use Tab to move between fields, Enter to advance/confirm import, Ctrl-Enter to create, and Esc to cancel.
+- `dotman tui` opens a split-pane list with details and diff. Use `A` to open the import dialog, `n` to open the new-file dialog, `/` to search, `f` to filter, arrows or `j`/`k` to select, `gg` to jump to the first entry, `G` to jump to the last entry, PageUp/PageDown or `J`/`K` to scroll details, `a` to apply, `s` to sync Git, `e` to edit, `d` to remove after confirmation, and `q` to quit. Dialogs use Tab to move between fields, Enter to advance/confirm import, Ctrl-Enter to create, and Esc to cancel.
 
 ## Data location and settings
 
