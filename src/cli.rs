@@ -171,6 +171,12 @@ pub fn localized_command() -> clap::Command {
                 "在 dotman 数据目录中运行 Git。",
             ))
         })
+        .mut_subcommand("sync", |subcommand| {
+            subcommand.about(crate::i18n::tr(
+                "Commit local changes and push the current branch.",
+                "提交本地变更并推送当前分支。",
+            ))
+        })
         .mut_subcommand("tui", |subcommand| {
             subcommand.about(crate::i18n::tr(
                 "Open the interactive configuration manager.",
@@ -274,6 +280,8 @@ pub enum Command {
         #[arg(trailing_var_arg = true)]
         args: Vec<String>,
     },
+    /// Commit local changes and push the current branch.
+    Sync,
     Tui,
     /// Print the dotman version.
     Version,
@@ -803,6 +811,10 @@ fn missing_entry(name: &str, entries: &[Entry]) -> DotError {
 }
 pub fn git(args: Vec<String>) -> Result<(), DotError> {
     git::run(args)
+}
+
+pub fn sync() -> Result<(), DotError> {
+    git::sync()
 }
 
 pub fn tui() -> Result<(), DotError> {

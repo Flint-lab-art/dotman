@@ -2,8 +2,91 @@ use std::process::Command;
 
 use crate::core::{config, error::DotError};
 
+pub fn sync() -> Result<(), DotError> {
+    let root = config::root()?;
+    crate::logging::info(&format!("git sync started root={}", root.display()));
+    let output = Command::new("git")
+        .args(["rev-parse", "--is-inside-work-tree"])
+        .current_dir(&root)
+        .output()?;
+    if !output.status.success() {
+        return Err(DotError::Message(
+            crate::i18n::tr(
+                "Git is not initialized in the data directory",
+                "数据目录尚未初始化 Git",
+            )
+            .into(),
+        ));
+    }
+    let branch = Command::new("git")
+        .args(["branch", "--show-current"])
+        .current_dir(&root)
+        .output()?;
+    let branch = String::from_utf8_lossy(&branch.stdout).trim().to_string();
+    if branch.is_empty() {
+        return Err(DotError::Message(
+            crate::i18n::tr(
+                "cannot sync a detached HEAD",
+                "无法在 detached HEAD 状态下同步",
+            )
+            .into(),
+        ));
+    }
+    let status = Command::new("git")
+        .args(["status", "--porcelain"])
+        .current_dir(&root)
+        .output()?;
+    if !status.status.success() {
+        return Err(DotError::Message("git status failed".into()));
+    }
+    if !status.stdout.is_empty() {
+        let add = Command::new("git")
+            .args(["add", "-A"])
+            .current_dir(&root)
+            .output()?;
+        if !add.status.success() {
+            return Err(DotError::Message(format!(
+                "git add failed: {}",
+                String::from_utf8_lossy(&add.stderr).trim()
+            )));
+        }
+        let commit = Command::new("git")
+            .args(["commit", "-m", "Update dotfiles"])
+            .current_dir(&root)
+            .output()?;
+        if !commit.status.success() {
+            return Err(DotError::Message(format!(
+                "git commit failed: {}",
+                String::from_utf8_lossy(&commit.stderr).trim()
+            )));
+        }
+    }
+    let remote = Command::new("git")
+        .args(["remote", "get-url", "origin"])
+        .current_dir(&root)
+        .output()?;
+    if !remote.status.success() {
+        return Err(DotError::Message(
+            crate::i18n::tr("no origin remote configured", "尚未配置 origin 远程地址").into(),
+        ));
+    }
+    let push = Command::new("git")
+        .args(["push", "-u", "origin", &branch])
+        .current_dir(&root)
+        .output()?;
+    if !push.status.success() {
+        return Err(DotError::Message(format!(
+            "git push failed: {}",
+            String::from_utf8_lossy(&push.stderr).trim()
+        )));
+    }
+    crate::logging::info(&format!("git sync completed branch={branch}"));
+    Ok(())
+}
+
 pub fn run(args: Vec<String>) -> Result<(), DotError> {
     let root = config::root()?;
+    crate::logging::info("git command started");
     std::fs::create_dir_all(&root)?;
     let status = Command::new("git").args(args).current_dir(root).status()?;
     if !status.success() {
@@ -12,10 +95,12 @@ pub fn run(args: Vec<String>) -> Result<(), DotError> {
             crate::i18n::tr("git command failed", "Git 命令失败")
         )));
     }
+    crate::logging::info("git command completed successfully");
     Ok(())
 }
 
 pub fn initialize(root: &std::path::Path, remote: Option<&str>) -> Result<(), DotError> {
+    crate::logging::info(&format!("git init started root={}", root.display()));
     if let Some(remote) = remote.filter(|url| !url.trim().is_empty())
         && !valid_remote(remote)
     {
@@ -46,6 +131,7 @@ pub fn initialize(root: &std::path::Path, remote: Option<&str>) -> Result<(), Do
             )));
         }
     }
+    crate::logging::info("git init completed");
     Ok(())
 }
 
