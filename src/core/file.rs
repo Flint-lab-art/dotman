@@ -16,6 +16,7 @@ pub fn source_path(source: &str) -> Result<PathBuf, DotError> {
 }
 
 pub fn add(path: &Path, name: &str, target: Option<String>) -> Result<Entry, DotError> {
+    crate::logging::info(&format!("add started name={name} path={}", path.display()));
     store::validate_name(name)?;
     let mut manifest = store::load()?;
     if manifest.entry.iter().any(|item| item.name == name) {
@@ -59,7 +60,7 @@ pub fn add(path: &Path, name: &str, target: Option<String>) -> Result<Entry, Dot
     }
     let entry = Entry {
         name: name.into(),
-        source,
+        source: source.clone(),
         target: target.unwrap_or_else(|| path.to_string_lossy().into_owned()),
         backup: true,
         description: None,
@@ -73,6 +74,7 @@ pub fn add(path: &Path, name: &str, target: Option<String>) -> Result<Entry, Dot
         }
         return Err(error);
     }
+    crate::logging::info(&format!("add completed name={name} source={source}"));
     Ok(entry)
 }
 
@@ -146,6 +148,10 @@ fn copy_tree(source: &Path, destination: &Path) -> Result<(), DotError> {
 }
 
 pub fn apply(entry: &Entry) -> Result<Option<PathBuf>, DotError> {
+    crate::logging::info(&format!(
+        "apply started name={} source={} target={}",
+        entry.name, entry.source, entry.target
+    ));
     let source = source_path(&entry.source)?;
     let target = config::expand(&entry.target)?;
     if source.is_dir() {
@@ -173,6 +179,13 @@ pub fn apply(entry: &Entry) -> Result<Option<PathBuf>, DotError> {
         std::fs::create_dir_all(parent)?;
     }
     atomic_replace(&source, &target)?;
+    crate::logging::info(&format!(
+        "apply completed name={} backup={}",
+        entry.name,
+        backup
+            .as_ref()
+            .map_or_else(|| "none".into(), |path| path.display().to_string())
+    ));
     Ok(backup)
 }
 
@@ -181,6 +194,12 @@ fn apply_directory(
     source: &Path,
     target: &Path,
 ) -> Result<Option<PathBuf>, DotError> {
+    let root = config::root()?;
+    if target == root {
+        return Err(DotError::Message(
+            "cannot apply to dotman data directory".into(),
+        ));
+    }
     let backup = if target.exists() && entry.backup && config::backup_enabled()? {
         let stamp = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -361,6 +380,7 @@ fn create_backup(
 }
 
 pub fn remove(name: &str) -> Result<Entry, DotError> {
+    crate::logging::info(&format!("remove started name={name}"));
     let root = config::root()?;
     let mut manifest = store::load()?;
     let index = manifest
@@ -391,6 +411,7 @@ pub fn remove(name: &str) -> Result<Entry, DotError> {
             std::fs::remove_file(tombstone)?;
         }
     }
+    crate::logging::info(&format!("remove completed name={name}"));
     Ok(entry)
 }
 
@@ -414,7 +435,14 @@ impl std::fmt::Display for Status {
 }
 
 pub fn status(entry: &Entry) -> Result<Status, DotError> {
-    status_at(&config::root()?, entry)
+    let result = status_at(&config::root()?, entry);
+    match &result {
+        Ok(status) => crate::logging::info(&format!("status name={} result={status}", entry.name)),
+        Err(error) => {
+            crate::logging::error(&format!("status name={} failed: {error:?}", entry.name))
+        }
+    }
+    result
 }
 
 fn status_at(root: &Path, entry: &Entry) -> Result<Status, DotError> {
@@ -485,6 +513,18 @@ fn status_directory(source: &Path, target: &Path) -> Result<Status, DotError> {
                 .strip_prefix(target)
                 .map_err(|_| DotError::InvalidPath(item.path().to_path_buf()))?;
             if !source_files.contains(relative) {
+                return Ok(Status::Different);
+            }
+        }
+    }
+    for item in walkdir::WalkDir::new(target).follow_links(false) {
+        let item = item.map_err(|error| DotError::Message(error.to_string()))?;
+        if item.file_type().is_dir() {
+            let relative = item
+                .path()
+                .strip_prefix(target)
+                .map_err(|_| DotError::InvalidPath(item.path().to_path_buf()))?;
+            if !relative.as_os_str().is_empty() && !source.join(relative).is_dir() {
                 return Ok(Status::Different);
             }
         }
