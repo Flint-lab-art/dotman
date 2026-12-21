@@ -189,17 +189,25 @@ pub fn apply(entry: &Entry) -> Result<Option<PathBuf>, DotError> {
     Ok(backup)
 }
 
+fn validate_target_path(target: &Path) -> Result<(), DotError> {
+    let root = config::root()?;
+
+    if target.starts_with(&root) || root.starts_with(target) {
+        return Err(DotError::Message(
+            "target path overlaps with dotman data directory".into(),
+        ));
+    }
+
+    Ok(())
+}
+
 fn apply_directory(
     entry: &Entry,
     source: &Path,
     target: &Path,
 ) -> Result<Option<PathBuf>, DotError> {
-    let root = config::root()?;
-    if target == root {
-        return Err(DotError::Message(
-            "cannot apply to dotman data directory".into(),
-        ));
-    }
+    validate_target_path(target)?;
+
     let backup = if target.exists() && entry.backup && config::backup_enabled()? {
         let stamp = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
