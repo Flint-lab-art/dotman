@@ -61,8 +61,19 @@ fn cli_can_add_compare_apply_and_remove_a_config_file() {
         .status
         .success()
     );
-    assert!(stdout(home.run(&["status"])).contains("target-missing"));
-    assert!(home.run(&["apply", "app"]).status.success());
+    let status = home.run(&["status"]);
+    assert!(
+        status.status.success(),
+        "{}",
+        String::from_utf8_lossy(&status.stderr)
+    );
+    assert!(String::from_utf8_lossy(&status.stdout).contains("target-missing"));
+    let applied = home.run(&["apply", "app"]);
+    assert!(
+        applied.status.success(),
+        "{}",
+        String::from_utf8_lossy(&applied.stderr)
+    );
     assert_eq!(std::fs::read_to_string(&target).unwrap(), "version = 1\n");
     assert!(home.run(&["apply", "app"]).status.success());
     assert!(home.run(&["apply", "app"]).status.success());
@@ -215,7 +226,12 @@ fn plain_output_and_batch_apply_have_script_safe_behavior() {
             .env("DOTMAN_HOME", home.path())
             .output()
             .unwrap();
-        assert!(output.status.success());
+        assert!(
+            output.status.success(),
+            "stdout={} stderr={}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
     }
 
     let blocked = home.run(&["apply", "--all"]);
@@ -223,7 +239,12 @@ fn plain_output_and_batch_apply_have_script_safe_behavior() {
     assert!(String::from_utf8_lossy(&blocked.stderr).contains("requires --yes"));
 
     let applied = home.run(&["apply", "--all", "--yes"]);
-    assert!(applied.status.success());
+    assert!(
+        applied.status.success(),
+        "stdout={} stderr={}",
+        String::from_utf8_lossy(&applied.stdout),
+        String::from_utf8_lossy(&applied.stderr)
+    );
     assert!(home.path().join("targets/one.conf").is_file());
     assert!(home.path().join("targets/two.conf").is_file());
 

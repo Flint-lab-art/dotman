@@ -749,8 +749,26 @@ pub fn apply(names: &[String], all: bool, yes: bool) -> Result<(), DotError> {
             ));
         }
     }
-    for entry in selected {
-        let backup = file::apply(&entry)?;
+    for (index, entry) in selected.iter().enumerate() {
+        let backup = match file::apply(entry) {
+            Ok(backup) => backup,
+            Err(error) => {
+                let completed = selected[..index]
+                    .iter()
+                    .map(|e| e.name.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                let pending = selected[index + 1..]
+                    .iter()
+                    .map(|e| e.name.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                return Err(DotError::Message(format!(
+                    "apply failed for '{}': {}; completed: [{}]; not executed: [{}]",
+                    entry.name, error, completed, pending
+                )));
+            }
+        };
         if let Some(path) = backup {
             println!(
                 "{} {} -> {} ({}: {})",

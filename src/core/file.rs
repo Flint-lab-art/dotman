@@ -154,6 +154,15 @@ pub fn apply(entry: &Entry) -> Result<Option<PathBuf>, DotError> {
     ));
     let source = source_path(&entry.source)?;
     let target = config::expand(&entry.target)?;
+    validate_target_path(&target)
+        .map_err(|error| DotError::Message(format!("entry '{}': {error}", entry.name)))?;
+    if !source.is_file() && !source.is_dir() {
+        return Err(DotError::Message(format!(
+            "entry '{}': source does not exist: {}",
+            entry.name,
+            source.display()
+        )));
+    }
     if source.is_dir() {
         return apply_directory(entry, &source, &target);
     }
@@ -192,7 +201,11 @@ pub fn apply(entry: &Entry) -> Result<Option<PathBuf>, DotError> {
 fn validate_target_path(target: &Path) -> Result<(), DotError> {
     let root = config::root()?;
 
-    if target.starts_with(&root) || root.starts_with(target) {
+    let managed_data = ["files", "backups", "manifest.toml", "config.toml"]
+        .iter()
+        .map(|name| root.join(name))
+        .any(|path| target == path || target.starts_with(path));
+    if target == root || managed_data {
         return Err(DotError::Message(
             "target path overlaps with dotman data directory".into(),
         ));
@@ -265,6 +278,12 @@ fn validate_target_symlinks(target: &Path) -> Result<(), DotError> {
 
 fn mirror_directory(source: &Path, target: &Path) -> Result<(), DotError> {
     validate_target_symlinks(target)?;
+    if target.exists() && !target.is_dir() {
+        return Err(DotError::Message(format!(
+            "target is not a directory: {}",
+            target.display()
+        )));
+    }
     let mut expected = std::collections::HashSet::new();
     for item in walkdir::WalkDir::new(source).follow_links(false) {
         let item = item.map_err(|error| DotError::Message(error.to_string()))?;
@@ -613,7 +632,7 @@ mod tests {
         Entry {
             name: "sample".into(),
             source: "files/sample".into(),
-            target: "".into(),
+            target: "/tmp/dotman-sample-target".into(),
             backup: true,
             description: None,
         }
