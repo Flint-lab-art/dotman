@@ -277,65 +277,50 @@ fn validate_target_symlinks(target: &Path) -> Result<(), DotError> {
 }
 
 fn mirror_directory(source: &Path, target: &Path) -> Result<(), DotError> {
-    validate_target_symlinks(target)?;
-    if target.exists() && !target.is_dir() {
-        return Err(DotError::Message(format!(
-            "target is not a directory: {}",
-            target.display()
-        )));
+    let changes = directory_plan_for_paths(source, target)?;
+    for change in changes
+        .iter()
+        .filter(|change| change.kind != ChangeKind::Delete)
+    {
+        let from = source.join(&change.path);
+        let to = target.join(&change.path);
+        if let Some(parent) = to.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        atomic_replace(&from, &to)?;
     }
-    let mut expected = std::collections::HashSet::new();
-    for item in walkdir::WalkDir::new(source).follow_links(false) {
-        let item = item.map_err(|error| DotError::Message(error.to_string()))?;
-        let item_type = item.file_type();
-        if item_type.is_symlink() {
-            return Err(DotError::Message(format!(
-                "{}: {}",
-                crate::i18n::tr("symbolic links are not supported", "暂不支持符号链接"),
-                item.path().display()
-            )));
-        }
-        let relative = item
-            .path()
-            .strip_prefix(source)
-            .map_err(|_| DotError::InvalidPath(item.path().to_path_buf()))?;
-        if relative.as_os_str().is_empty() {
-            continue;
-        }
-        expected.insert(relative.to_path_buf());
-        let output = target.join(relative);
-        if item_type.is_dir() {
-            std::fs::create_dir_all(output)?;
-        } else if item_type.is_file() {
-            if let Some(parent) = output.parent() {
-                std::fs::create_dir_all(parent)?;
-            }
-            atomic_replace(item.path(), &output)?;
-        }
+    for change in changes
+        .iter()
+        .filter(|change| change.kind == ChangeKind::Delete)
+    {
+        std::fs::remove_file(target.join(&change.path))?;
     }
+    prune_empty_directories(target)?;
+    Ok(())
+}
 
-    if target.is_dir() {
-        let mut existing = walkdir::WalkDir::new(target)
-            .contents_first(true)
-            .into_iter()
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(|error| DotError::Message(error.to_string()))?;
-        existing.sort_by_key(|item| std::cmp::Reverse(item.depth()));
-        for item in existing {
-            let relative = item
-                .path()
-                .strip_prefix(target)
-                .map_err(|_| DotError::InvalidPath(item.path().to_path_buf()))?;
-            if relative.as_os_str().is_empty() || expected.contains(relative) {
-                continue;
-            }
-            if item.file_type().is_dir() {
-                if std::fs::read_dir(item.path())?.next().is_none() {
-                    std::fs::remove_dir(item.path())?;
-                }
-            } else {
-                std::fs::remove_file(item.path())?;
-            }
+fn directory_plan_for_paths(
+    source: &Path,
+    target: &Path,
+) -> Result<Vec<DirectoryChange>, DotError> {
+    directory_plan_paths(source, target)
+}
+
+fn prune_empty_directories(target: &Path) -> Result<(), DotError> {
+    if !target.is_dir() {
+        return Ok(());
+    }
+    let mut dirs = walkdir::WalkDir::new(target)
+        .min_depth(1)
+        .into_iter()
+        .filter_map(Result::ok)
+        .filter(|item| item.file_type().is_dir())
+        .map(|item| item.into_path())
+        .collect::<Vec<_>>();
+    dirs.sort_by_key(|path| std::cmp::Reverse(path.components().count()));
+    for path in dirs {
+        if std::fs::read_dir(&path)?.next().is_none() {
+            std::fs::remove_dir(path)?;
         }
     }
     Ok(())
@@ -487,6 +472,90 @@ pub enum Status {
     TargetMissing,
     Synced,
     Different,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChangeKind {
+    Add,
+    Modify,
+    Delete,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DirectoryChange {
+    pub kind: ChangeKind,
+    pub path: PathBuf,
+}
+
+pub fn directory_plan(entry: &Entry) -> Result<Option<Vec<DirectoryChange>>, DotError> {
+    let source = source_path(&entry.source)?;
+    if !source.is_dir() {
+        return Ok(None);
+    }
+    let target = config::expand(&entry.target)?;
+    Ok(Some(directory_plan_paths(&source, &target)?))
+}
+
+fn directory_plan_paths(source: &Path, target: &Path) -> Result<Vec<DirectoryChange>, DotError> {
+    validate_target_path(target)?;
+    validate_target_symlinks(target)?;
+    if target.exists() && !target.is_dir() {
+        return Err(DotError::Message(format!(
+            "target is not a directory: {}",
+            target.display()
+        )));
+    }
+    let mut changes = Vec::new();
+    let mut expected = std::collections::HashSet::new();
+    for item in walkdir::WalkDir::new(source).follow_links(false) {
+        let item = item.map_err(|error| DotError::Message(error.to_string()))?;
+        if item.file_type().is_symlink() {
+            return Err(DotError::Message(format!(
+                "symbolic link in source: {}",
+                item.path().display()
+            )));
+        }
+        if !item.file_type().is_file() {
+            continue;
+        }
+        let relative = item
+            .path()
+            .strip_prefix(source)
+            .map_err(|_| DotError::InvalidPath(item.path().to_path_buf()))?
+            .to_path_buf();
+        expected.insert(relative.clone());
+        let destination = target.join(&relative);
+        let kind = match std::fs::read(&destination) {
+            Ok(contents) if contents == std::fs::read(item.path())? => continue,
+            Ok(_) => ChangeKind::Modify,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => ChangeKind::Add,
+            Err(error) => return Err(error.into()),
+        };
+        changes.push(DirectoryChange {
+            kind,
+            path: relative,
+        });
+    }
+    if target.is_dir() {
+        for item in walkdir::WalkDir::new(target).follow_links(false) {
+            let item = item.map_err(|error| DotError::Message(error.to_string()))?;
+            if item.file_type().is_file() {
+                let relative = item
+                    .path()
+                    .strip_prefix(target)
+                    .map_err(|_| DotError::InvalidPath(item.path().to_path_buf()))?
+                    .to_path_buf();
+                if !expected.contains(&relative) {
+                    changes.push(DirectoryChange {
+                        kind: ChangeKind::Delete,
+                        path: relative,
+                    });
+                }
+            }
+        }
+    }
+    changes.sort_by(|a, b| a.path.cmp(&b.path));
+    Ok(changes)
 }
 
 impl std::fmt::Display for Status {

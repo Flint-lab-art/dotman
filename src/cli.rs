@@ -669,6 +669,38 @@ fn print_apply_preview(entries: &[Entry]) {
         })
         .collect::<Vec<_>>();
     print_table(&headers, &rows);
+    for entry in entries {
+        let Ok(Some(plan)) = file::directory_plan(entry) else {
+            continue;
+        };
+        use file::ChangeKind::{Add, Delete, Modify};
+        let added = plan.iter().filter(|item| item.kind == Add).count();
+        let modified = plan.iter().filter(|item| item.kind == Modify).count();
+        let deleted = plan.iter().filter(|item| item.kind == Delete).count();
+        println!("{}: +{added} ~{modified} -{deleted} files", entry.name);
+        if deleted > 0 {
+            println!(
+                "{}",
+                crate::i18n::tr(
+                    "WARNING: extra target files will be deleted",
+                    "警告：目标中多余的文件将被删除"
+                )
+                .red()
+                .bold()
+            );
+        }
+        for item in plan.iter().take(20) {
+            let (mark, label) = match item.kind {
+                Add => ("+".green(), "ADD"),
+                Modify => ("~".yellow(), "MODIFY"),
+                Delete => ("-".red().bold(), "DELETE"),
+            };
+            println!("  {} {:<6} {}", mark, label, item.path.display());
+        }
+        if plan.len() > 20 {
+            println!("  ... {} more", plan.len() - 20);
+        }
+    }
     for (entry, row) in entries.iter().zip(rows.iter()) {
         let status = &row[1];
         let styled = match status.as_str() {

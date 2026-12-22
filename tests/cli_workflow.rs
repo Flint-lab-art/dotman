@@ -125,7 +125,12 @@ fn cli_add_apply_and_remove_preserves_nested_directory_structure() {
     );
 
     assert!(stdout(home.run(&["status"])).contains("different"));
-    assert!(home.run(&["apply", "nvim"]).status.success());
+    let applied = home.run(&["apply", "nvim"]);
+    assert!(
+        applied.status.success(),
+        "{}",
+        String::from_utf8_lossy(&applied.stderr)
+    );
     assert_eq!(
         std::fs::read_to_string(target.join("init.lua")).unwrap(),
         "vim.opt.number = true\n"
